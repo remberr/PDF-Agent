@@ -1,0 +1,64 @@
+name: pdf-agent-embedded-local
+
+services:
+  pdf-agent:
+    image: pdf-agent:embedded-local
+    build:
+      context: .
+    cpus: 1.0
+    mem_limit: 2g
+    memswap_limit: 2g
+    ports:
+      - "127.0.0.1:${PDF_AGENT_LOCAL_PORT:-8443}:8000"
+    environment:
+      PDF_AGENT_DATABASE_MODE: embedded
+      PDF_AGENT_DISABLE_LLM_API: "1"
+      HF_HUB_OFFLINE: "1"
+      PORT: "8000"
+      SESSION_BROWSER_ORIGINS: "https://localhost:${PDF_AGENT_LOCAL_PORT:-8443},https://127.0.0.1:${PDF_AGENT_LOCAL_PORT:-8443}"
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+      - --no-access-log
+      - --timeout-graceful-shutdown
+      - "10"
+      - --ssl-certfile
+      - /tls/local-cert.pem
+      - --ssl-keyfile
+      - /tls/local-key.pem
+    volumes:
+      - embedded-data:/data
+      - type: bind
+        source: ${PDF_AGENT_LOCAL_TLS_DIR:-./.evaluation-local/docker-local-tls}
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8000/health', timeout=3, context=ssl.create_default_context(cafile='/tls/local-cert.pem'))"
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    stop_grace_period: 30s
+    restart: unless-stopped
+    networks:
+      - local
+
+volumes:
+  embedded-data:
+
+networks:
+  local: {}

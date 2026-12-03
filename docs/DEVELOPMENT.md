@@ -113,6 +113,27 @@ docker compose logs --tail 100 pdf-agent
 
 默认映射 8000；不要用 `down -v` 排障，否则会删除命名卷。端口冲突优先改本地宿主机映射；容器健康检查读取 `PORT`。默认 Compose 仍用外接数据库，由部署环境显式升级 Schema。
 
+### 本地同容器 HTTPS 部署
+
+[`compose.embedded.yaml`](../compose.embedded.yaml) 使用独立的 `pdf-agent-embedded-local` 项目和持久卷，在一个容器内运行应用、BGE-M3、PostgreSQL 和 pgvector。默认入口为 `https://127.0.0.1:8443`，也允许 `https://localhost:8443`。发布端口只绑定回环地址，数据库只监听容器内本地地址。1 CPU、2 GiB、无额外 swap。该入口固定禁用真实 LLM API，Source 检索可用，生成型请求会返回成本保护的不可用状态。
+
+首次构建和生成开发证书可在 PowerShell 执行以下命令。证书与私钥保存在 Git 和 Docker 构建均忽略的本地目录，证书覆盖 `localhost` 和 `127.0.0.1`。
+
+```powershell
+docker build -t pdf-agent:embedded-local .
+$tlsDirectory = Join-Path (Get-Location) '.evaluation-local/docker-local-tls'
+New-Item -ItemType Directory -Force -Path $tlsDirectory | Out-Null
+if (!(Test-Path "$tlsDirectory/local-cert.pem") -and !(Test-Path "$tlsDirectory/local-key.pem")) {
+    docker run --rm --network none --user appuser --mount "type=bind,source=$tlsDirectory,target=/tls" --entrypoint openssl pdf-agent:embedded-local req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 -keyout /tls/local-key.pem -out /tls/local-cert.pem -subj '/CN=PDF Agent Local Docker' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -addext 'basicConstraints=critical,CA:TRUE'
+}
+docker compose -f compose.embedded.yaml up -d --no-build --wait
+docker compose -f compose.embedded.yaml ps
+```
+
+开发证书由本地签发。容器健康检查验证该证书，浏览器使用前需将公有证书 `local-cert.pem` 加入受信任证书，私钥只供容器读取。本流程不自动修改系统或浏览器信任库。可通过 `PDF_AGENT_LOCAL_PORT` 更换回环端口，或通过 `PDF_AGENT_LOCAL_TLS_DIR` 选用现有有效证书目录。证书文件缺失时 Compose 不自动创建空目录。
+
+停止使用 `docker compose -f compose.embedded.yaml stop`，恢复使用 `up -d --no-build --wait`。升级镜像或使用 `--force-recreate` 会保留项目卷中的新 PostgreSQL。保持卷名稳定，避免使用 `down -v` 或删除卷。此本地入口独立于旧 Compose 和历史卷。备份恢复命令与原理见下节，备份应转出到 Git 忽略的受限本地目录并保留校验值。
+
 <a id="render-embedded-postgres"></a>
 ### Render 单服务与同容器 PostgreSQL
 

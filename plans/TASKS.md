@@ -14,6 +14,12 @@
 <a id="current-execution"></a>
 ## 当前执行队列与阶段验收（2026-12-03 恢复，保留 11 月 25 日验收证据）
 
+- 本轮范围调整：用户要求持续执行本地 Docker 部署；在用户完成账单支付并告知前暂停 Render 部署。沿用现有同容器 PostgreSQL/pgvector 代码，新增独立本地持久卷与回环 HTTPS 入口，保留历史卷和旧数据。本地禁用真实 LLM 请求，验证健康、Cookie/Bearer、合成上传、BGE-M3、JSON/SSE 和重启持久性。此轮不操作云端资源。
+- 本地部署（DONE）：新增 `compose.embedded.yaml`，使用独立项目卷 `pdf-agent-embedded-local_embedded-data`，入口 `https://127.0.0.1:8443`，单容器运行应用、BGE-M3、PostgreSQL/pgvector。固定 1 CPU、2 GiB、禁额外 swap，默认禁止真实 LLM。新证书有效期至 2027-12-03，证书和私钥在忽略目录，浏览器需信任公有证书。容器健康检查验证该证书。
+- 本地验收：修复镜像启动器与 HEAD 的 SHA-256 一致，复用已验收运行层并复制当前源码构建 `pdf-agent:embedded-local`，镜像 `sha256:0b48e6faa89829d3d3e3a9a217688baf553f9cd2275048a467a820ceb3d048e5`。Compose 配置和主机 HTTPS 证书校验通过；Origin、Cookie/Bearer、合成 PDF、BGE-M3、JSON/SSE 通过，真实 LLM 调用为 0。七张表原生备份恢复一致，`0004_session_credentials` 和 pgvector 0.8.0 已验证。强制重建后原凭据、六条消息和向量仍可用。采样约 878 MiB，重建后的 cgroup 峰值 1,635,143,680 字节，OOM 计数 0。
+- 本地边界：内部 Docker 网络在本机未发布主机端口，改用标准项目网络并只绑定回环端口。初次临时验收脚本因 stdin 结束及缺少 time 导入中断，更正后完整通过。两份合成库备份存于忽略目录 `.evaluation-local/docker-local-backups`，历史 Compose 数据卷保留。已停止本仓库持续重启的旧 `pdfagent-pdf-agent-1`，保留其容器和原卷，新服务持续 healthy。此轮无业务代码改动，沿用既有全量与前端验收。
+- Render 等待条件：保持 T15g BLOCKED。在用户明确告知账单已支付前，不调用 Render 部署。此轮仅本地 Docker、配置、文档与验收记录，未操作云端。
+
 - 本轮用户批准同容器生产部署并授权实现、隔离验收、常规 Git 推送、CI 和手动部署至现有 Render 服务。复用 1 CPU、2 GiB 及 `/data` 1 GB 盘。新 PostgreSQL/pgvector 仅初始化独立目录，Alembic 升级至 head。旧 SQLite、FAISS、聊天、PDF 和向量原样保留，跳过导入、重编码和新旧对账。本轮不创建收费资源、不升级套餐、不更换 BGE-M3、不启动无关任务。
 
 | 顺序 | 状态 | 验收及继续条件 |

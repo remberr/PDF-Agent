@@ -166,7 +166,7 @@ try {
 - 真实 PDF 的 30 条参考用例含事实、引文与禁用主张，`human_verified` 当前为 false。程序核对原文不替代人工语义复核；Judge 通过也不自动把参考升级为 Ground Truth。
 - CLI 非零退出可能是阈值未达标或配置/执行错误，需查看报告；跳过不能算通过。
 
-[CI](../.github/workflows/ci.yml) 在main push/PR和手动触发时有四个job：Python3.11默认unittest/routing、独立PG/pgvector与离线恢复集成、Node22 build/test，以及Docker构建（`push: false`）。全局网络关闭变量固定为1，测试从tests包入口运行。默认不运行真实PDF/付费测试，不运行容器健康检查；当前也未上传评估报告为CI artifact。
+[CI](../.github/workflows/ci.yml) 在 main push/PR 和手动触发时有四个 job，包括 Python 3.11 默认 unittest/routing、独立 PG/pgvector 与离线恢复集成、Node 22 build/test，以及 Docker 构建和同容器运行验收。Docker 构建使用 `push: false`、`load: true`，随后验证健康、认证、合成上传、BGE-M3、JSON/SSE、备份恢复和受限权限重建。全局关闭真实 LLM 请求，测试从 tests 包入口运行。默认不运行真实 PDF 或付费测试，评估报告未上传为 CI artifact。
 
 <a id="embedded-postgres-validation"></a>
 ### 同容器发布验收

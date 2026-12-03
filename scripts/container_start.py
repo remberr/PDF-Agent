@@ -172,8 +172,13 @@ class EmbeddedPostgres:
         checked_directory(SOCKET, pg_user.pw_uid, 0o700)
         if CLUSTER.exists() or CLUSTER.is_symlink():
             checked_directory(CLUSTER, pg_user.pw_uid, 0o700)
-            if (CLUSTER / 'PG_VERSION').read_text().strip() != '17':
-                raise StartupError('embedded cluster major version mismatch')
+            # The supervisor can lack DAC override privileges on the host.
+            # Read the private cluster through its owner on every restart.
+            self.stage('cluster major version check', [sys.executable, '-c',
+                       'from pathlib import Path; import sys; '
+                       'sys.exit(0 if Path(sys.argv[1]).read_text().strip() == "17" else 1)',
+                       str(CLUSTER / 'PG_VERSION')],
+                       'postgres', 5, env=admin_env(), quiet=True)
             return
         staging = Path(tempfile.mkdtemp(prefix='init-', dir=STORAGE))
         os.chown(staging, pg_user.pw_uid, pg_user.pw_gid)

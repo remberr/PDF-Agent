@@ -145,5 +145,9 @@ jobs:
           context: .
           push: false
           tags: pdf-agent:ci
+          load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Validate embedded PostgreSQL runtime and restart
+        run: python scripts/check_embedded_container.py pdf-agent:ci

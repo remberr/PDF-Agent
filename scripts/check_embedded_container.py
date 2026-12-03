@@ -182,13 +182,14 @@ print(json.dumps({'session': session, 'peak': memory_peak()}))
                          "rolcanlogin FROM pg_roles WHERE rolname='pdf_agent_migrate'")
         assert connection == '127.0.0.1|f|f|f', connection
         print(f'Cookie, Bearer, PDF upload, BGE-M3, JSON/SSE passed; peak {first["peak"]} bytes', flush=True)
-        disk_mib = docker('exec', container, 'du', '-sm', '/data/pdf-agent-postgres').stdout.split()[0]
+        disk_mib = docker('exec', '--user', 'postgres', container, 'du', '-sm',
+                          '/data/pdf-agent-postgres/pg17').stdout.split()[0]
         print(f'Embedded cluster disk usage after synthetic workflow: {disk_mib} MiB', flush=True)
         verify_backup(container)
         docker('stop', '--time', '30', container)
         assert docker('inspect', '-f', '{{.State.ExitCode}}', container).stdout.strip() == '0'
         docker('rm', container)
-        docker(*options, image)
+        docker(*options, '--cap-drop', 'DAC_OVERRIDE', '--cap-drop', 'DAC_READ_SEARCH', image)
         wait_ready(container)
         result = docker('exec', '-i', container, 'python', '-', input_text=HTTP_PROBE + f'''
 verify_persisted({first['session']!r})

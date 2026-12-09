@@ -16,7 +16,7 @@ class SessionVectorStore:
         self._embeddings = embeddings
 
     def close(self):
-        """Explicitly discard an evaluation/prototype scope created by its owner."""
+        """Explicitly discard an evaluation scope created by its owner."""
         from sqlalchemy import delete
         from app.db.schema import sessions
         engine = self._engine if self._engine is not None else get_engine()

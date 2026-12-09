@@ -60,3 +60,5 @@ PostgreSQL 集成测试、离线恢复和真实 PDF 评估见[测试指南](docs
 - 当前里程碑是本地发布候选。部署前仍需核验 Render 配置、生产备份与迁移、公开 HTTPS 来源及网关日志。
 
 [架构说明](docs/ARCHITECTURE.md) · [开发指南](docs/DEVELOPMENT.md) · [测试指南](docs/TESTING.md) · [路线图](plans/ROADMAP.md) · [任务记录](plans/TASKS.md)
+
+本项目采用 [MIT 许可证](LICENSE)。第三方依赖、模型权重及评估论文保留各自许可证。

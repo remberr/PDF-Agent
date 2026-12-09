@@ -60,3 +60,5 @@ Local acceptance covers anonymous access, upload, scoped retrieval, Source JSON/
 - The current milestone is a local release candidate. Render configuration, production backups and migration, public HTTPS origins, and gateway logging require separate verification before deployment.
 
 [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Testing](docs/TESTING.md) · [Roadmap](plans/ROADMAP.md) · [Task log](plans/TASKS.md)
+
+Licensed under [MIT](LICENSE). Third-party dependencies, model weights and evaluation papers retain their own licenses.

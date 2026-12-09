@@ -81,7 +81,7 @@ class AgentState(TypedDict):
     # Explicit node outcomes, including fallback and failed specialist steps.
     node_statuses: Dict[str, dict]
 
-    # FAISS vector database
+    # Session-scoped vector retrieval interface
     vectorstore: Any
 
     # Uploaded PDF filenames in the current session

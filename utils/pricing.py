@@ -13,7 +13,8 @@ from pathlib import Path
 
 PRICING_SOURCE = 'https://api-docs.deepseek.com/quick_start/pricing/'
 PRICING_SOURCE_CNY = 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing/'
-PRICING_VERIFIED_ON = '2026-10-19'
+PRICING_VERIFIED_ON = '2026-12-09'
+PRICING_ALIAS_SOURCE = 'https://api-docs.deepseek.com/news/news260424/'
 BEIJING = timezone(timedelta(hours=8))
 PRICE_ENV_VARS = {
     'cache_hit': 'LLM_CACHE_HIT_COST_PER_1M_TOKENS',
@@ -32,8 +33,6 @@ MODEL_PRICING_CNY = {
 MODEL_ALIASES = {
     'deepseek-v4-flash': 'deepseek-flash',
     'deepseek-v4-flash-vision-exp': 'deepseek-flash',
-    'deepseek-chat': 'deepseek-flash',
-    'deepseek-reasoner': 'deepseek-flash',
 }
 
 

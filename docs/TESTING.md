@@ -20,6 +20,10 @@
 
 恢复验证只在专用一次性容器和卷中运行。使用合成 PDF 建立真实 BGE-M3 向量与消息，在并发提交期间备份，再隔离恢复，对全部表摘要及 profile 核对。损坏归档应在创建实例前拒绝，profile/版本不匹配应失败且源库保持可用。状态输出不得含凭据、会话标识或正文，执行后保留归档，清理本轮一次性资源。生产恢复、调度告警和长期容量不能由本地合成验收替代。
 
+## 迁移制品完整性与原子性（T15d1）
+
+`python -B -m unittest tests.test_migration_snapshot tests.test_migration_integrity -v` 默认离线验证完整必需清单、重复键/非有限数字/Unicode、索引对和失败不发布。启用下文的隔离 PG 与 LEGACY_RECOVERY 后，运行 `python -B -m unittest tests.test_migration_atomicity_pg tests.test_pgvector_storage -v`，验证提交前对账失败回滚、正文与合法单位向量错配、重跑和反向恢复。只处理合成夹具，不对历史库执行这些测试。
+
 ## 默认本地检查
 
 以下 PowerShell 命令在独立测试终端执行，设置只影响该终端。显式关闭可选集成开关，避免继承历史设置；测试后关闭此终端。占位 Key 不是网络防火墙，新测试仍须 mock 外部调用。
@@ -98,6 +102,17 @@ try {
 连接测试覆盖 UTC、commit/rollback、连接归还、池耗尽超时、线程各自持连接、pre_ping 替换失效连接、中断事务不重放和拒绝连接。该文件使用临时表，断连注入仅终止本测试打开的 backend PID，测试用户需能终止自己的连接。完整存储、Schema/CRUD/TTL、鉴权及恢复由其他 PG 测试覆盖。CI 的 `postgres-integration` 已使用独立 pgvector 服务运行全套回归和旧库恢复；实际配置见[CI 章节](#报告解释与-ci)。只运行本节单文件不能代替完整集成验收。
 
 ## 真实 PDF：不调用付费模型
+
+参考记录中 `annotation.status` 与布尔 `human_verified` 必须一致；真正的人工确认还需 `reviewed_by`、`reviewed_on`、`review_basis`。助手可在 `evidence_review` 保存日期、出处核验和歧义，状态仍为 pending_human_review。`python -B -m unittest tests.test_reference_review tests.test_real_pdf_evaluation -v` 验证标记一致性、出处、报告模式和参考与被测 Agent 的隔离。空参考集不能被视为真值已验证。
+
+当前七条记录仅完成助手证据核验，所有 30 条的人工真值标记仍为 false。哈希/页数/引文匹配与助手核验不等于人工语义确认；T10 人工复核和 T08 正式质量门槛继续保留。
+
+| 风险 | 现有回归依据 | 解释边界 |
+| --- | --- | --- |
+| HTTP 鉴权与高成本前拒绝 | `test_session_access`、`test_input_limits_pg` | 证明请求/资源边界，不评语义正确率 |
+| JSON/SSE 终态、取消、截断 | `test_execution_contract` 与前端 SSE/生命周期测试 | 证明传输和状态一致性，不代表模型事实正确 |
+| 保存失败、竞争与恢复 | `test_execution_contract`、`test_session_concurrency`、`test_migration_atomicity_pg` | 验证失败回滚/可诊断，不声称生产故障演练已完成 |
+| 引文出处与回答质量 | manifest、`validate_evidence`、独立 Judge 用量回归 | 引文匹配单独报告，人工/语义质量未完成仍 provisional；付费 Judge 另行授权 |
 
 准备 [pdf_manifest.json](../evaluation/pdf_manifest.json) 指定文件：`language-models.pdf`、`N19-1423.pdf`、`NIPS-2017-attention-is-all-you-need-Paper.pdf`。文件名、页数与 SHA-256 必须匹配；引文页码是一基物理页，不是论文印刷页码。建议放仓库外或已忽略的 `evaluation/pdfs/`，不要提交原 PDF、提取文本或索引。
 

@@ -1,4 +1,4 @@
-"""Lazy engine factory; lifecycle ownership will be wired in T15c."""
+"""Lazy engine factory; the owning process manages its lifecycle."""
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine

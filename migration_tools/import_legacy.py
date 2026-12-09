@@ -5,7 +5,7 @@ import json
 import pickle
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -16,7 +16,8 @@ from app.db.runtime import verify_schema
 from app.db.schema import sessions, messages, documents, chunks
 from app.services.postgres_store import timestamp
 from migration_tools.snapshot import verify_snapshot
-from utils.embeddings import PROFILE_ID, get_bge_embeddings
+from migration_tools.integrity import strict_json_loads, strict_json_dumps
+from utils.embeddings import BGE_PROFILE, PROFILE_ID, get_bge_embeddings, validate_vectors
 
 
 class RestrictedDocstoreUnpickler(pickle.Unpickler):
@@ -40,8 +41,8 @@ def read_snapshot(directory, *, missing_timestamp=None):
         sid = row['session_id']
         if not re.fullmatch('[a-f0-9]{32}', sid):
             raise ValueError('Invalid session ID.')
-        row['loaded_pdfs'] = json.loads(row['loaded_pdfs'])
-        row['messages'] = json.loads(row['messages'])
+        row['loaded_pdfs'] = strict_json_loads(row['loaded_pdfs'])
+        row['messages'] = strict_json_loads(row['messages'])
         names, history = row['loaded_pdfs'], row['messages']
         if not isinstance(names, list) or any(not isinstance(n, str) or not n for n in names) or len(names) != len(set(names)):
             raise ValueError('Invalid document names.')
@@ -75,14 +76,17 @@ def read_snapshot(directory, *, missing_timestamp=None):
                 page = document.metadata.get('page')
                 if type(page) is not int or page < 0:
                     raise ValueError('Missing physical page metadata.')
-                json.dumps(document.metadata, allow_nan=False)
+                if not isinstance(document.page_content, str):
+                    raise ValueError('Invalid chunk content.')
+                strict_json_dumps(document.page_content)
+                strict_json_dumps(document.metadata)
                 row['chunks'].append(document)
             if set(d.metadata['source'] for d in row['chunks']) != set(names):
                 raise ValueError('A document has no recoverable chunks.')
             profile_path = directory / 'embedding-profile.json'
             if profile_path.is_file():
-                profile = json.loads(profile_path.read_text(encoding='utf-8'))
-                if profile.get('profile_id') != PROFILE_ID or index.d != 1024 or not isinstance(index, faiss.IndexFlat):
+                profile = strict_json_loads(profile_path.read_text(encoding='utf-8'))
+                if profile != {'profile_id': PROFILE_ID, **dict(BGE_PROFILE)} or index.d != 1024 or not isinstance(index, faiss.IndexFlat):
                     raise ValueError('Declared recovery profile does not match a lossless dense index.')
                 from utils.embeddings import validate_vectors
                 row['legacy_vectors'] = validate_vectors(
@@ -102,13 +106,20 @@ def import_snapshot(directory, engine, *, embeddings=None, missing_timestamp=Non
             raise ValueError('Partially populated target conflicts with this snapshot.')
         verify_import(directory, engine, missing_timestamp=missing_timestamp, embeddings=embeddings)
         return {'verified_sessions': len(rows), 'already_imported': True}
-    model = embeddings if embeddings is not None else get_bge_embeddings()
-    prepared = []
+    model = embeddings
+    prepared, expected_vectors = [], {}
     for row in rows:
-        vectors = row['legacy_vectors'] if row['legacy_vectors'] is not None else model.embed_documents([d.page_content for d in row['chunks']])
-        from utils.embeddings import validate_vectors
+        vectors = []
         if row['chunks']:
-            vectors = validate_vectors(vectors, expected_count=len(row['chunks']))
+            import numpy as np
+            model = model if model is not None else get_bge_embeddings()
+            encoded = validate_vectors(model.embed_documents([d.page_content for d in row['chunks']]),
+                                       expected_count=len(row['chunks']))
+            vectors = row['legacy_vectors'] if row['legacy_vectors'] is not None else encoded
+            if not np.allclose(vectors, encoded, rtol=0, atol=1e-5):
+                raise ValueError('Embedding does not match its source chunk/profile.')
+        expected_vectors[row['session_id']] = [v for name in row['loaded_pdfs']
+            for d, v in zip(row['chunks'], vectors) if d.metadata['source'] == name]
         prepared.append((row, vectors))
     # Whole snapshot is atomic. Encoding holds no database connection.
     with engine.begin() as connection:
@@ -133,22 +144,25 @@ def import_snapshot(directory, engine, *, embeddings=None, missing_timestamp=Non
                     embedding=v, embedding_profile_id=PROFILE_ID, import_source_id=source_id,
                     content_sha256=hashlib.sha256(d.page_content.encode()).hexdigest())
                     for i,(d,v) in enumerate(selected)])
-    verify_import(directory, engine, missing_timestamp=missing_timestamp, embeddings=model)
+        verify_import(directory, engine, missing_timestamp=missing_timestamp, embeddings=model,
+                      _connection=connection, _expected_vectors=expected_vectors)
     return {'sessions': len(rows), 'chunks': sum(len(r['chunks']) for r in rows), 'profile': PROFILE_ID}
 
 
-def verify_import(directory, engine, *, missing_timestamp=None, embeddings=None):
+def verify_import(directory, engine, *, missing_timestamp=None, embeddings=None,
+                  _connection=None, _expected_vectors=None):
     rows = read_snapshot(directory, missing_timestamp=missing_timestamp)
     import numpy as np
-    expected_vectors = {}
+    expected_vectors = {} if _expected_vectors is None else _expected_vectors
     # Re-encode before acquiring a connection: dimensional checks alone cannot
     # detect a valid-looking vector paired with the wrong chunk.
-    for row in rows:
+    for row in rows if _expected_vectors is None else []:
         ordered = [d for name in row['loaded_pdfs'] for d in row['chunks'] if d.metadata['source'] == name]
         if ordered:
             model = embeddings if embeddings is not None else get_bge_embeddings()
-            expected_vectors[row['session_id']] = model.embed_documents([d.page_content for d in ordered])
-    with engine.connect() as connection:
+            expected_vectors[row['session_id']] = validate_vectors(
+                model.embed_documents([d.page_content for d in ordered]), expected_count=len(ordered))
+    with (nullcontext(_connection) if _connection is not None else engine.connect()) as connection:
         for row in rows:
             sid = row['session_id']
             actual = connection.execute(select(sessions).where(sessions.c.session_id == sid)).mappings().one()

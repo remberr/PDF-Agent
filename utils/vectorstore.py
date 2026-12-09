@@ -1,4 +1,4 @@
-"""PostgreSQL vector factory for isolated evaluation and prototype scopes."""
+"""PostgreSQL vector factory for isolated evaluation scopes."""
 from collections import defaultdict
 from utils.embeddings import BGE_PROFILE, get_bge_embeddings
 from utils.pgvector_store import SessionVectorStore

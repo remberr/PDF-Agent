@@ -38,7 +38,7 @@ class FlashPricingTests(unittest.TestCase):
     def test_aliases(self):
         at = datetime(2026, 9, 7, 10, tzinfo=BEIJING)
         expected = get_model_pricing('deepseek-flash', at)
-        for alias in ['deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-flash-vision-exp']:
+        for alias in ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']:
             self.assertEqual(get_model_pricing(alias, at), expected)
         self.assertEqual((expected['cache_hit'], expected['cache_miss'], expected['output']), (.006, .30, 1.20))
 

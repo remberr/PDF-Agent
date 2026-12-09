@@ -1,6 +1,6 @@
 # PDF-Agent 工程协作规范
 
-更新时间：2026-11-24（Asia/Shanghai，TASKS 自动维护门禁）。适用于仓库内今后所有开发会话，无需用户逐次提醒；用户明确的任务范围和授权优先。
+更新时间：2026-12-09（Asia/Shanghai，废弃入口移除后同步模块表；执行规范不变）。适用于仓库内今后所有开发会话，无需用户逐次提醒；用户明确的任务范围和授权优先。
 
 ## 按需阅读
 
@@ -50,7 +50,6 @@ Python 3.11、FastAPI、LangGraph/LangChain、DeepSeek OpenAI 兼容 API、PyPDF
 | `utils/` | PDF 提示词、LLM 客户端、Memory、引用、向量库、日志和用量定价 |
 | `frontend/src/` | 页面状态、API/SSE 客户端、文档/聊天/工作流展示与中英文文案 |
 | `evaluation/`、`tests/` | 受控和真实 PDF 评估、Judge、缓存探针、回归测试 |
-| `main.py` | 可选 Streamlit 原型；不是当前 Web API 入口 |
 
 ## 最小变更与代码规范
 

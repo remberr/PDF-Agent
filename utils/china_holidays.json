@@ -2,6 +2,23 @@
   "schema_version": 1,
   "description": "Full public holiday breaks from State Council notices; makeup weekends remain off-peak under DeepSeek pricing.",
   "years": {
+    "2027": {
+      "source": "https://www.gov.cn/zhengce/content/202611/content_7085101.htm",
+      "mirror": "https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html",
+      "notice": "国办发明电〔2026〕10号",
+      "verified_on": "2026-12-09",
+      "verification_note": "Primary URL was unavailable; dates verified from the National Forestry and Grassland Administration's official republication of the State Council notice.",
+      "breaks": [
+        ["2027-01-01", "2027-01-03"],
+        ["2027-02-05", "2027-02-13"],
+        ["2027-04-03", "2027-04-05"],
+        ["2027-05-01", "2027-05-05"],
+        ["2027-06-09", "2027-06-09"],
+        ["2027-09-15", "2027-09-15"],
+        ["2027-10-01", "2027-10-07"]
+      ],
+      "makeup_workdays": ["2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"]
+    },
     "2026": {
       "source": "https://www.gov.cn/zhengce/content/202511/content_7047090.htm",
       "mirror": "https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html",

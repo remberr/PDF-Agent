@@ -6,6 +6,7 @@ corpus filenames (the equivalent of uploaded PDFs) constrain retrieval.
 import hashlib
 import json
 import re
+from datetime import date
 import unicodedata
 from pathlib import Path
 from time import perf_counter
@@ -45,6 +46,8 @@ def normalize_evidence(text):
 
 
 def validate_real_cases(cases, filenames):
+    if not cases:
+        raise ValueError('A reference set must contain at least one case.')
     seen = set()
     for case in cases:
         if case['id'] in seen:
@@ -59,8 +62,24 @@ def validate_real_cases(cases, filenames):
             raise ValueError(f"Missing facts/behavior: {case['id']}")
         if case.get('answerability') not in ('answerable', 'unanswerable', 'insufficient_evidence'):
             raise ValueError(f"Invalid answerability: {case['id']}")
-        if case.get('annotation', {}).get('status') not in ('pending_human_review', 'human_verified'):
+        if not isinstance(case.get('annotation'), dict) or case['annotation'].get('status') not in ('pending_human_review', 'human_verified'):
             raise ValueError(f"Annotation review status required: {case['id']}")
+        annotation = case['annotation']
+        verified = annotation.get('human_verified', False)
+        if type(verified) is not bool or verified != (annotation['status'] == 'human_verified'):
+            raise ValueError('Human review flag and status disagree.')
+        if verified:
+            if any(not isinstance(annotation.get(key), str) or not annotation[key].strip()
+                   for key in ('reviewed_by', 'reviewed_on', 'review_basis')):
+                raise ValueError('Human confirmation needs reviewer, date and review basis.')
+            date.fromisoformat(annotation['reviewed_on'])
+        evidence_review = annotation.get('evidence_review')
+        if evidence_review is not None:
+            if (not isinstance(evidence_review, dict) or evidence_review.get('reviewer_type') != 'assistant'
+                    or not isinstance(evidence_review.get('reviewed_on'), str)
+                    or not isinstance(evidence_review.get('basis'), str) or not evidence_review['basis'].strip()):
+                raise ValueError('Invalid assistant evidence review record.')
+            date.fromisoformat(evidence_review['reviewed_on'])
         citations = set()
         for citation in case['expected_citations']:
             if citation['source'] not in case['pdf_files'] or type(citation['page']) is not int or citation['page'] < 1 or not citation.get('evidence'):
@@ -118,7 +137,9 @@ class RealPDFCorpus:
                     checked += 1
         return {'case_count': len(cases), 'evidence_quotes_checked': checked,
                 'annotation_status': 'provisional' if any(c['annotation']['status'] != 'human_verified' for c in cases) else 'human_verified',
-                'semantic_ground_truth_verified': all(c['annotation']['status'] == 'human_verified' for c in cases),
+                'semantic_ground_truth_verified': all(c['annotation'].get('human_verified') is True for c in cases),
+                'human_reviewed_cases': sum(c['annotation'].get('human_verified') is True for c in cases),
+                'assistant_evidence_reviewed_cases': sum(c['annotation'].get('evidence_review', {}).get('reviewer_type') == 'assistant' for c in cases),
                 'note': 'Hash/page/quote matching validates provenance, not semantic correctness or absence claims. Human review is still required.'}
 
     def vectorstore_for(self, filenames):

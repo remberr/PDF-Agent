@@ -58,7 +58,7 @@ flowchart TD
 
 T09a只校验实际控制JSON：Planner为非空且原始长度最多五项的合法步骤数组，不允许任务对象/执行参数；Collaboration七个字段全部必填，StrictBool、文本/列表上限、修订一致性和未执行步骤范围均校验。只做可审计的本地格式修复，不增加模型修复请求。非法结果整份拒绝：Planner记录日志后走原QA回退，Collaboration保留专业结果并返回failed/禁止修订，不再把原始非法响应标为成功。专业Agent、Reviewer、Memory的自然语言以及Judge已有评分边界不改。具体限制见[开发文档](DEVELOPMENT.md#model-output-validation)。
 
-T03给每个UsageTracker绑定[RequestBudget](../utils/llm_budget.py)，复用原ContextVar/copy_context传播到并行步骤；所有LLM派发经过[统一网关](../utils/llm_client.py)原子预留/结算。API断连信号传给同一预算，Streamlit和评估也按工作流建立作用域；Agent/Judge的用量与预算各自独立。截止或耗尽后停止新派发并复用既有失败progress/result，不改Graph拓扑。实际usage不含预留；配置、I/O超时与不可立即终止在途请求的限制见[开发文档](DEVELOPMENT.md#llm-budgets)。
+T03给每个UsageTracker绑定[RequestBudget](../utils/llm_budget.py)，复用原ContextVar/copy_context传播到并行步骤；所有LLM派发经过[统一网关](../utils/llm_client.py)原子预留/结算。API断连信号传给同一预算，离线评估也按工作流建立作用域；Agent/Judge的用量与预算各自独立。截止或耗尽后停止新派发并复用既有失败progress/result，不改Graph拓扑。实际usage不含预留；配置、I/O超时与不可立即终止在途请求的限制见[开发文档](DEVELOPMENT.md#llm-budgets)。
 
 普通回答和SSE共用iter_pdf_agent_events，保留progress与最终result，非逐Token流。T06已增量提供execution与节点结果快照，区分生成/保存成功、降级、失败、取消；Graph与保存异常不再被记录为整体成功。JSON/SSE正常传输共享终态，断流不可保证送达；关闭迭代器取消同一预算并清理Graph，不自动重放。在途SDK不能保证立即终止。字段、状态转换和旧客户端边界见[执行契约](EXECUTION.md)。T07前端已适配；T05a已补充在途租约与SQL等待边界，详见存储生命周期。
 
@@ -82,7 +82,7 @@ T03给每个UsageTracker绑定[RequestBudget](../utils/llm_budget.py)，复用�
 
 `session_store` 转接 `postgres_store`。Alembic 管理会话、消息、文档、向量、请求租约和所有者凭据，当前 revision 为 `0004_session_credentials`。会话读取在行锁内采样 UTC 时间并单调刷新活动时间。消息按批次幂等追加，文档和向量同事务提交。显式删除或 TTL 清理通过外键级联影响会话数据、凭据和租约。有效租约阻止 TTL 清理，显式删除后旧快照无法复活会话。SQL 锁等待与语句截止受配置和剩余预算约束，连接池及建连等待各自有界。详见[本地存储指南](LOCAL_STORAGE.md)。
 
-当前本地迁移按用户要求关闭 SESSION_RETENTION_ENABLED。启用后的 TTL 边界仍为 updated_at <= now - TTL；恢复清理需用户确认。迁移与恢复工具、独立数据库及启动命令见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)。旧 SQLite/FAISS 保留；FAISS 只通过独立迁移依赖安装，API、原型和真实 PDF 评估均使用 pgvector。
+当前本地迁移按用户要求关闭 SESSION_RETENTION_ENABLED。启用后的 TTL 边界仍为 updated_at <= now - TTL；恢复清理需用户确认。迁移与恢复工具、独立数据库及启动命令见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)。旧 SQLite/FAISS 保留；FAISS 只通过独立迁移依赖安装，API 和真实 PDF 评估均使用 pgvector。旧 Streamlit 原型已移除，应用入口为 React/FastAPI。
 
 ## 6. 前端与可观测性
 

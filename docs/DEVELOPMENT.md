@@ -17,7 +17,7 @@ python -m pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/
 python -m pip install -r requirements.api.txt -c requirements.api.lock.txt
 ```
 
-这是当前 CI/Docker 的 CPU 路线，不是跨所有操作系统的安装保证；安装失败先检查 Python、平台及 wheel 支持。可选 Streamlit 原型需改用 `requirements.txt`，不影响主 Web 入口。
+这是当前 CI/Docker 的 CPU 路线，不是跨所有操作系统的安装保证；安装失败先检查 Python、平台及 wheel 支持。`requirements.txt` 保留为引用 `requirements.api.txt` 的兼容安装入口，不再安装 Streamlit。
 
 更新运行依赖时在独立 Linux 环境修改直接依赖、安装并运行 `pip check`，通过测试后从该环境重新导出完整约束。保留 CPU PyTorch、BGE-M3 revision、pypdf 和数据库依赖之间的一致性。Docker 基础镜像使用不可变 digest，PostgreSQL/pgvector 等直接系统包固定版本。基础镜像、系统包和 Python 依赖的更新都需按测试文档重新构建与验收；旧版本若从仓库撤下，应显式更新并验证。未执行漏洞扫描时不作无漏洞声明，版本锁定也不保证镜像字节级一致。[pip 约束文件](https://pip.pypa.io/en/stable/user_guide/#constraints-files) · [Docker 基础镜像固定](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
 
@@ -44,6 +44,10 @@ python -c "from utils.embeddings import create_bge_embeddings; create_bge_embedd
 
 <a id="llm-budgets"></a>
 ## LLM 预算、重试与离线门禁（T03，2026-11-24）
+
+价格与日历于 2026-12-09 依 [USD 官方价目](https://api-docs.deepseek.com/quick_start/pricing/)、[CNY 官方价目](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)独立核对，数值保持不变。2027 放假日期来自[国务院通知的国家林草局官方转载](https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html)，来源与核实日期保存在 `utils/china_holidays.json`。调休的周末仍按供应商周末空闲规则计算；未知年份的潜在高峰时间继续 unavailable，不推算假期。
+
+`deepseek-v4-flash` 和 `deepseek-v4-flash-vision-exp` 继续按官方兼容别名计价。`deepseek-chat` / `deepseek-reasoner` 按[官方退役公告](https://api-docs.deepseek.com/news/news260424/)不再作为有效现价别名，返回费用不可用，启用费用预算时拒绝新派发。既有报告已记录的金额不重写；当前默认模型、USD 覆盖变量和独立 CNY 定价保持不变。
 
 配置入口为 [`.env.example`](../.env.example) 的 `LLM_*` 项，按请求加载。默认每请求最多12次SDK尝试（包括应用重试）、12万预留/已结算输入Token、2.4万输出Token；单调用输出最多4096。默认USD费用预估额度0.50，使用已有定价模块按调用开始时间、Cache Hit/Miss较高的输入单价预留，USD/CNY展示仍独立计算。未知模型/价格或日历时，启用的费用额度会在派发前拒绝调用；仅将费用额度设为空字符串可显式关闭该项，其他上限仍有效。无效配置不会静默禁用保护。
 
@@ -107,9 +111,11 @@ npm run dev
 - 调试 Graph 看 `agent/graph_agent.py` 和 `app/services/agent_service.py`；请求日志可按 request_id 关联。浏览器 Network 中检查 `/ask/stream` 的 progress/result，不要把它当作模型逐 Token 流。
 - 修改后端环境变量需重启；改进日志时只记录排障所需元数据，不输出完整提示词、PDF 或密钥。
 
-## 可选入口与 Docker
+## Web 开发容器与 Docker
 
-Streamlit 原型：安装 `requirements.txt` 后运行 `python -m streamlit run main.py`。当前 `.devcontainer` 自动启动的也是这个原型，且关闭其 CORS/XSRF 保护；不是推荐的公开 Web 部署配置，迁移任务见 [T13](../plans/TASKS.md#t13)。
+旧 Streamlit 入口、专用依赖和启动方式已移除。`.devcontainer` 默认准备 Python 3.11 / Node 22 的 React + FastAPI 开发环境，安装锁定 API 依赖和前端依赖，转发 8000/5173，不自动连接数据库或启动应用。先按本页配置独立 PG/pgvector、离线模型缓存与开发证书，再按[运行和调试](#运行和调试)显式启动。容器环境默认禁止真实 LLM API，变更该开关仍遵守任务授权。旧 `.streamlit` 秘密文件的 Git/Docker 忽略规则保留，避免历史凭据误入制品。
+
+Dev Container 内的 `127.0.0.1` 指向开发容器自身。数据库须使用该容器可达的已迁移开发实例（例如同一 Docker 网络的独立服务名），不能直接照搬宿主回环地址；自动化 PG 测试仍遵循测试文档的专用回环测试库保护，不为开发连接放宽测试规则。POSIX shell 中使用 `export VITE_DEV_TLS_CERT=/path/to/cert.pem VITE_DEV_TLS_KEY=/path/to/key.pem` 设置证书后运行前端。此次验证覆盖配置与实际 Web Docker 路径，未启动完整 VS Code Dev Container。
 
 仅当任务授权本地容器运行时，在确认 `.env` 与宿主机端口后执行：
 

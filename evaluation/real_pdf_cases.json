@@ -58,7 +58,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -622,7 +628,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -873,7 +885,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -1134,7 +1152,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -1358,7 +1382,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -1770,7 +1800,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {
@@ -1816,7 +1852,13 @@
       "status": "pending_human_review",
       "origin": "Assistant-authored after local PDF text inspection; exact excerpts matched to supplied PDF pages.",
       "evidence_check": "exact_source_text_match",
-      "human_verified": false
+      "human_verified": false,
+      "evidence_review": {
+        "reviewer_type": "assistant",
+        "reviewed_on": "2026-12-09",
+        "basis": "Original manifest SHA-256 and physical page counts matched. All cited excerpts matched the source PDF; facts and scope qualifications checked. Transformer architecture pages 2-3 also rendered for visual attribution. Absence and cost claims remain limited to evidence in these three papers.",
+        "ambiguities": "Assistant evidence review is provisional; independent human semantic review remains pending."
+      }
     }
   },
   {

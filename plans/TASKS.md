@@ -17,10 +17,13 @@
 ### 非 Render 验收版本 GitHub 发布（本次）
 
 - 用户明确要求“推送到 github”，并补充 README 同步去除 Streamlit。授权本阶段已验收代码、测试和文档的本地提交、正常推送 main 及 CI 核验；不强推、不部署 Render、不调用付费模型、不启动新开发。T10/T08 的人工复核阻塞保持。
-- 队列：发布门禁与差异核验 → 独立本地提交 → 正常推送 origin main → 远端 HEAD / CI 核验。当前为进行中（IN PROGRESS）。上一轮完整本地测试和 Docker 结果对应当前运行代码，复用其证据，不重复全量测试或重建。
+- 队列：发布门禁与差异核验 → 独立本地提交 → 正常推送 origin main → 远端 HEAD / CI 核验，已完成（DONE，实施版本全部 CI 通过）。上一轮完整本地测试和 Docker 结果对应当前运行代码，推送前复用其证据；远端 CI 另行实际执行完整回归与镜像运行，不把本地结果冒充远端结果。
 - 已实读：origin 为 remberr/PDF-Agent，当前 main；fetch 后本地与远端均为 dac74a0，双方独有提交数 0/0。GitHub Webhook 列表为空，唯一活跃工作流为 CI，全局禁用真实 LLM，仅测试/构建、镜像 push=false，无部署步骤。关联 Render Blueprint autoSync=false/status=paused，服务自动部署状态继续只读核对，未触发部署或修改资源。
 - 中英文 README 当前均没有 Streamlit 内容或旧启动命令，以 React/FastAPI、PostgreSQL/pgvector 和本地 Docker 为现行入口；将两份 README 与已完成的原型移除、MIT 和其余验收改动一起发布。历史任务证据保留，不以全文清除历史名称替代准确记录。
 - 推送门禁通过：现有 Render 服务实读 autoDeploy=no / trigger=off，仍因 billing suspended；关联 Blueprint 同步关闭且暂停。只读核对未改变设置，推送不触发该服务部署。9 份文档的 175 个相对路径、52 个锚点，30 个修改/新增文本的 AST/JSON/凭据特征与私有制品检查再次通过，暂存前无其他文件，原 PDF/数据库/备份未纳入提交。
+- 已提交推送：`42c9ba12731221258a2db2c72c96e73de3e0edbf`（`chore: finalize non-Render hardening and retire Streamlit`），31 个文件，包含 30 个修改/新增文本和旧 main.py 删除。暂存区内容扫描无敏感项，正常推送 main 从 dac74a0 快进至 42c9ba1，直接读取远端 HEAD 与本地一致，提交后工作区干净。
+- 远端实际验收：[CI 48298811093](https://github.com/remberr/PDF-Agent/actions/runs/48298811093) 四作业全部 success。默认后端 273 项，225 通过/48 opt-in 跳过；隔离 PG/旧库恢复 273 项，270 通过/3 opt-in 跳过；前端 20 项及完整构建、Routing 通过。Docker 官方构建路径核对 105 项依赖，运行验收覆盖 Cookie/Bearer、Origin、PDF、真实 BGE-M3、JSON/SSE、七表原生备份恢复、受限权限重建和异常退出传播，默认 8000/配置 10000 均通过。首个 HTTP 就绪 15.44 秒，重建 15.98 秒，负载峰值 1,147,338,752 字节，重建后 928,436,224 字节，无 OOM；这仍是合成数据的 CI 验收，不能代替生产负载验证。摘要在忽略的 `.evaluation-local/github-ci-48298811093-summary.log`。
+- 阶段收尾：运行代码不再修改，本次仅将 TASKS/ROADMAP 发布记录作为独立文档提交同步；该文档提交的最终 HEAD/CI 继续在 GitHub 核对，不跳过 CI。T10/T08 原人工门禁保留，Render 仅做发布门禁只读核对，仍因账单暂停，自动部署和 Blueprint 同步保持关闭。未部署、修改生产数据、调用付费模型或删除历史数据；不进入下一开发阶段。
 
 ### 本轮全部非 Render 待办
 
@@ -45,7 +48,7 @@
 - Docker 验收：最新 API 镜像 `pdf-agent:nonrender-final`，ID `sha256:7d1e85f7de3b4d94d2758b6fb8f19b42f1b5d217aa1fd8b6ecdca6996fce846d`。构建使用忽略的临时 Dockerfile，仅将同一不可变基础镜像 digest 经镜像代理拉取，仓库 Dockerfile 未改；105 项运行依赖与锁匹配、pip check 通过。运行镜像无 Streamlit、旧 `/app/main.py` 或 FAISS；FAISS 仅在恢复测试层。1 CPU/2 GiB、无 swap 的同容器回归涵盖依赖失败闭锁、0004/pgvector 校验、默认 8000/配置 10000、认证/Origin/上传/真实 BGE/JSON/SSE、备份恢复、受限权限重建和 PG 意外退出传播；首个 HTTP 就绪 11.88 秒，综合峰值 1,456,537,600 字节，无 OOM。合成数据和冷启动不代表生产负载容量。
 - 本地 Demo 更新：先对现有卷创建原生备份并隔离恢复成功，再重建 `pdf-agent-embedded-local-pdf-agent-1`，仍使用 `pdf-agent-embedded-local_embedded-data` 和 `https://127.0.0.1:8443`，healthy 且运行上述镜像。旧测试凭据、六条消息和向量保留，更新后再次备份/隔离恢复七表、Schema `0004_session_credentials` 成功；当前资源峰值 919,302,144 字节、OOM 计数零。备份保留在忽略的 `.evaluation-local/docker-local-backups/`，本地真实 LLM 保持禁用。未删除旧 SQLite/FAISS/PDF/历史备份，未操作 Render 或生产。
 - 最终静态核对：9 份 Markdown 的 175 个相对路径、52 个锚点通过；30 个修改/新增文本文件完成 Python AST/JSON 解析、凭据特征及私有二进制制品检查，暂存区为空，`git diff --check` 通过。公开原 PDF、提取内容和本地备份均在 Git 忽略目录，该目录同时从 Docker context 排除。此为定向泄漏检查，不宣称进行了完整漏洞扫描。AGENTS 仅同步废弃入口及更新时间，不改变执行规范。
-- 阶段结论：独立可执行的 T14、T15d1、T13b、T13c 已完成；T10 人工门禁及依赖 T08 阻塞，未标 DONE。当前代码/文档均未提交、未推送，无新远端 CI；前次已发布 `dac74a0` 及其成功 CI 只代表旧版本。未执行付费生成/Judge、真实浏览器 E2E、完整 Dev Container 交互或生产部署，不计为通过。本轮范围至此收尾，不自动进入 Render 或其他阶段。
+- 实施阶段收尾结论：独立可执行的 T14、T15d1、T13b、T13c 已完成；T10 人工门禁及依赖 T08 阻塞，未标 DONE。当时改动尚未提交或推送，随后用户授权的实际发布见本页顶部记录，不把旧 `dac74a0` CI 当作本轮新代码验收。未执行付费生成/Judge、真实浏览器 E2E、完整 Dev Container 交互或生产部署，不计为通过。不自动进入 Render 或其他开发阶段。
 
 ### 本轮 GitHub 提交与推送
 
@@ -717,11 +720,11 @@
 ### T13b · P3 · 已完成（本地）：废弃 Streamlit 原型移除
 
 - 对应 F16，依赖 T01/T02b 已满足。用户明确批准删除废弃原型后，移除根 main.py 和 Streamlit 专用依赖/说明；撤去本轮原型专用新增模块和测试，保留全部既有有效测试及评估共用组件。requirements.txt 改为引用 API requirements 的兼容入口，Dev Container 准备 Python/Node Web 环境且不自动启动/连接 DB，默认禁用真实 LLM。
-- 验收：1 项配置回归、最终默认/隔离 PG 全量、20 项前端测试及构建、Routing/Source、新 API 镜像和本地 HTTPS Demo 升级/持久化/备份恢复通过。完整 Dev Container 未启动，配置/安装链由 Linux API 构建和前端 npm ci/build 分别覆盖；Web 运行使用同容器 Docker。旧 .streamlit 秘密文件的忽略规则保留，不卸载机器全局环境，不删除任何历史数据或 Git 记录。本轮未提交或推送。
+- 验收：1 项配置回归、最终默认/隔离 PG 全量、20 项前端测试及构建、Routing/Source、新 API 镜像和本地 HTTPS Demo 升级/持久化/备份恢复通过。完整 Dev Container 未启动，配置/安装链由 Linux API 构建和前端 npm ci/build 分别覆盖；Web 运行使用同容器 Docker。旧 .streamlit 秘密文件的忽略规则保留，不卸载机器全局环境，不删除任何历史数据或 Git 记录。实现已随 `42c9ba1` 提交并推送，发布验收见本页顶部。
 ### T13c · P3 · 已完成（本地）：注释与许可证
 
 - 对应 F17。用户 2026-12-09 选择 MIT；新增标准 LICENSE（PDF-Agent contributors），双语 README 链接并注明依赖、模型与评估论文各自许可。state.py 的 FAISS 注释改为会话检索接口，engine.py 的待接线说明改为现行生命周期职责。
-- Python AST、许可文件存在和 `git diff --check` 通过，仅注释和许可/说明变化，未新增业务测试。未提交或推送，未改变第三方授权或删除原型。
+- Python AST、许可文件存在和 `git diff --check` 通过，仅注释和许可/说明变化，未新增业务测试。本项随 `42c9ba1` 提交并推送，不改变第三方授权；原型移除由 T13b 承接。
 
 ## 2026-11-24 审计轮验证（T01实施前）
 

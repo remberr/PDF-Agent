@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-PDF Agent 提供 React 和 FastAPI 工作台，可针对 PDF 提问并追溯引用的文件和页码。LangGraph 多 Agent 工作流使用 BGE-M3 编码，在 PostgreSQL 中通过 pgvector 检索。本文介绍的工程成熟化能力已在本地验收，Render 和生产数据库尚未升级至这一版本。
+PDF Agent 提供 React 和 FastAPI 工作台，可针对 PDF 提问并追溯引用的文件和页码。LangGraph 多 Agent 工作流使用 BGE-M3 编码，在 PostgreSQL 中通过 pgvector 检索。这些能力已在本地验收，线上可用性和待验收事项见[发布记录](plans/TASKS.md#current-execution)。
 
 ## 可以做什么
 
@@ -23,31 +23,17 @@ Alembic 管理会话、消息、文档元数据、文本片段、向量、凭据
 
 ## 用 Docker 本地运行
 
-准备 Docker 和 Compose。将 [`.env.example`](.env.example) 复制为 `.env`，设置本地数据库密码和 Compose 连接地址：
+准备 Docker 和 Compose，按[本地 HTTPS Demo 指南](docs/DEVELOPMENT.md#local-embedded-https)构建镜像、生成开发证书，并使用 `compose.embedded.yaml` 启动。应用、BGE-M3、PostgreSQL 和 pgvector 在同一容器中运行，限制为 1 CPU、2 GiB。该入口创建独立持久数据库卷，保留旧数据，工作台地址为 `https://127.0.0.1:8443`。使用前需在浏览器信任公有开发证书。
 
-```dotenv
-POSTGRES_PASSWORD=<本地密码>
-DOCKER_DATABASE_URL=postgresql+psycopg://pdf_agent:<URL编码后的密码>@db:5432/pdf_agent_local
-DEEPSEEK_API_KEY=<仅查询来源时可留空>
-```
+此 Demo 配置禁止供应商 API 调用，上传和 Source 来源检索可在本地使用。生成回答需另行配置供应商，在此 profile 中不可用。首次构建会下载固定版本的 BGE-M3，运行时从缓存加载。
 
-生成回答需要 DeepSeek API Key。只做来源查询时，将 `DEEPSEEK_API_KEY=` 留空。验收流程会在 API 容器显式设置 `PDF_AGENT_DISABLE_LLM_API=1`。在新的本地数据卷上执行：
-
-```sh
-docker compose -f compose.vector.yaml up -d --wait db
-docker compose -f compose.vector.yaml exec db createdb -U pdf_agent pdf_agent_local
-docker compose -f compose.vector.yaml --profile app up -d --build --wait
-```
-
-`pdf_agent_local` 已存在时跳过 `createdb`。迁移服务会先于 API 执行。容器的 HTTP 端口提供[接口文档](http://127.0.0.1:8001/docs)和[健康检查](http://127.0.0.1:8001/health)。浏览器工作台可按[本地 HTTPS 前端](docs/DEVELOPMENT.md#运行和调试)设置 `PDF_AGENT_DEV_BACKEND=http://127.0.0.1:8001`，或在容器前配置同源 HTTPS 反向代理。首次构建会下载固定版本的 BGE-M3，容器运行时从缓存加载。
-
-在主机上开发时使用 Python 3.11 和 Node.js 22。主机连接地址、Alembic、模型缓存和前端命令见[开发指南](docs/DEVELOPMENT.md)和[本地 PostgreSQL 配置](docs/LOCAL_STORAGE.md)。使用默认 `compose.yaml` 时，需要显式指定容器可访问且已完成迁移的 `DATABASE_URL`。
+主机开发使用 Python 3.11 和 Node.js 22，外接 PostgreSQL、连接地址、Alembic 和前端命令统一见[开发指南](docs/DEVELOPMENT.md#postgresql-development)。可通过 [Compose 入口说明](docs/DEVELOPMENT.md#docker-entry-points)选择配置。历史迁移操作保留在[存储记录](docs/LOCAL_STORAGE.md)。
 
 ## 常用接口
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET | `/health` | 健康检查 |
+| GET | `/health` | 存活检查 |
 | POST | `/sessions` | 创建会话 |
 | GET / DELETE | `/sessions/{session_id}` | 查看或删除会话 |
 | POST | `/sessions/{session_id}/pdfs` | 通过 multipart 的 `files` 字段上传 PDF |
@@ -58,20 +44,11 @@ docker compose -f compose.vector.yaml --profile app up -d --build --wait
 
 ## 测试与评估
 
-```sh
-python -m unittest discover -s tests -t . -v
-npm --prefix frontend test
-npm --prefix frontend run build
-python -m evaluation.runner --mode routing
-```
+后端、前端、Routing 和 Docker 验证命令统一维护在[测试指南](docs/TESTING.md)，包括私有依赖就绪检查及 PostgreSQL 原生备份恢复验证。
 
 请求限额与重试行为见[预算配置](docs/DEVELOPMENT.md#llm-budgets)。CI 和默认单元测试关闭供应商调用。live 或 real-pdf 生成和 Judge 需要显式 `--allow-paid-api`。Routing 与仅 Source 检查可零 LLM 运行。预留量用于估算，取消无法撤回已发到供应商的请求。
 
-PostgreSQL 集成测试、离线恢复和真实 PDF 评估见[测试指南](docs/TESTING.md)。请使用独立测试库，并将 PDF 和生成的报告留在 Git 忽略目录。只做本地检索时，将 `DATABASE_URL` 指向已迁移的测试库，然后运行：
-
-```sh
-python -m evaluation.runner --mode real-pdf --pdf-dir /path/to/pdfs --retrieval-only --output .evaluation-local/retrieval.json
-```
+PostgreSQL 集成测试、离线恢复和真实 PDF 评估见[测试指南](docs/TESTING.md#真实-pdf不调用付费模型)，其中包括不调用模型 API 的本地检索。请使用独立测试库，并将 PDF 和生成的报告留在 Git 忽略目录。
 
 本地验收覆盖匿名访问、上传、会话内检索、Source JSON/SSE、重启持久化、TTL 清理及离线恢复。此前迁移评估在三份 PDF 的 30 条用例和 90 条证据引文上测得 60.7% 的平均预期页召回率。该指标衡量检索覆盖。生成和 Judge 质量由独立任务评估。本轮结果及跳过事项见[阶段记录](plans/TASKS.md#current-execution)。
 

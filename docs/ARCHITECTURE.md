@@ -1,9 +1,10 @@
-<!-- 本地进行中迁移状态以 LOCAL_STORAGE.md / TASKS.md 为准，未发布。 -->
 # 系统架构与当前边界
 
-更新时间：2026-11-25（Asia/Shanghai，同容器 PostgreSQL 部署边界）。线上发布和验证状态见 [任务清单](../plans/TASKS.md)，长期方向见 [路线图](../plans/ROADMAP.md)。
+更新时间：2026-12-09（Asia/Shanghai，当前实现与历史说明核对）。线上发布和验证状态见 [任务清单](../plans/TASKS.md)，长期方向见 [路线图](../plans/ROADMAP.md)。
 
 ## 1. 模块化单体
+
+本地同容器运维入口为 `scripts/postgres_operations.py`。原生归档与逐表摘要共享 PostgreSQL 导出快照，恢复核验使用无网络的独立容器和卷，保留源库及历史数据。状态查询只暴露资源和版本指标，公开 API/SSE 契约不变。运行方式、RPO/RTO 与可信备份边界见[开发文档](DEVELOPMENT.md#local-postgres-operations)，当前发布状态见 TASKS。
 
 生产入口是 [app/main.py](../app/main.py)：FastAPI 提供 API，构建后还托管 `frontend/dist`。开发时 Vite 独立运行。LangGraph、检索和存储在同一后端进程内工作，没有任务队列或独立向量数据库服务。现有本地持久化适合先按单实例维护，不能据此推断已支持多 worker 或多副本共享写入。
 
@@ -27,7 +28,7 @@ flowchart TD
     Events --> UI
 ```
 
-关键依赖职责：LangGraph 编排状态；LangChain 提供 Document、PDF loader、切分、Embedding 适配；OpenAI SDK 访问 DeepSeek；SQLAlchemy/psycopg 保存 PostgreSQL 会话；ReactMarkdown/GFM 展示回答。版本来源是 [requirements.api.txt](../requirements.api.txt)、[package.json](../frontend/package.json) 与前端 lockfile。Python 主要使用最低版本约束，尚非完整可复现锁定。
+关键依赖职责：LangGraph 编排状态；LangChain 提供 Document、PDF loader、切分、Embedding 适配；OpenAI SDK 访问 DeepSeek；SQLAlchemy/psycopg 保存 PostgreSQL 会话；ReactMarkdown/GFM 展示回答。直接依赖范围在 [requirements.api.txt](../requirements.api.txt)，Linux CPU 运行环境版本约束在 [requirements.api.lock.txt](../requirements.api.lock.txt)。前端版本由 [package.json](../frontend/package.json) 与 npm lockfile 维护。
 
 ## 2. API 与上传数据流
 
@@ -38,7 +39,7 @@ flowchart TD
 相同文件名会跳过；`document_count` 累加 PDF 页级 Document 数量，不是 chunk 数量。全批名称/字节预检失败不写入；随后逐文件提交，后续解析失败不能回滚之前的成功项。取消复制/解析/编码时等待运行线程退出，不提前删临时文件或释放上传额度；取消检查不能撤销已开始的提交。原生解析没有硬资源沙箱，额度按进程独立，不能代替 T03 成本预算、T04 访问控制和 T06 完整终态/取消语义。
 
 - 输入限额与有限并发由 T01 实现，请求级 LLM 预算由 T03 实现。T04 使用每会话随机所有者凭据统一保护详情、删除、上传及两种问答，在正文解析前鉴权。浏览器使用同源安全 Cookie，脚本使用 Bearer。数据库向量隔离与 HTTP 鉴权各有职责。匿名创建仍受外围资源治理限制，现有配置尚无身份级速率或累计存储配额。
-- 未实现应用层认证/所有权；资源和费用保护不能代替访问方案。上游平台是否另有限制待验证。
+- 匿名凭据用于会话所有权校验，账号体系与在线共享未实现。上游网关的访问、日志与资源限制须在部署时核验。
 - 解析、Embedding和入库在工作线程执行，模型计算不占数据库连接；复制分块计量。单页解压和原生计算仍无硬资源沙箱。
 - 原始 PDF 临时文件处理后删除。PostgreSQL 仍保存文本片段、向量和聊天上下文，保留期限由数据库策略决定。浏览器页面内存保留当前显示内容。
 
@@ -53,7 +54,7 @@ flowchart TD
 3. 单 Specialist 走 Reviewer 快路径，Source 直接由检索结果生成引用，不需要模型。其他生成步骤使用共享 LLM 客户端。
 4. 多 Specialist 进入 Collaboration；revision controller 最多一次增加尚未执行的步骤，并非任意次数重试原步骤。之后 Reviewer 合成最终回答。
 
-编译后的Graph在[agent_service.py](../app/services/agent_service.py)缓存，单次请求创建状态与UsageTracker。Graph未配置持久化checkpoint；PostgreSQL历史持久化不等于工作流断点恢复。Specialist失败使用固定安全提示，Reviewer异常会拼接已有结果；部分失败状态在汇总时仍会丢失，这仍属于T06。
+编译后的 Graph 在 [agent_service.py](../app/services/agent_service.py) 缓存，单次请求创建状态与 UsageTracker。Graph 未配置持久化 checkpoint，PostgreSQL 历史持久化不等于工作流断点恢复。Specialist 失败使用固定安全提示，Reviewer 异常保留已有结果；T06 将节点失败和确定性回退汇入 `execution`，区分降级、失败及保存结果，详见[执行契约](EXECUTION.md)。
 
 T09a只校验实际控制JSON：Planner为非空且原始长度最多五项的合法步骤数组，不允许任务对象/执行参数；Collaboration七个字段全部必填，StrictBool、文本/列表上限、修订一致性和未执行步骤范围均校验。只做可审计的本地格式修复，不增加模型修复请求。非法结果整份拒绝：Planner记录日志后走原QA回退，Collaboration保留专业结果并返回failed/禁止修订，不再把原始非法响应标为成功。专业Agent、Reviewer、Memory的自然语言以及Judge已有评分边界不改。具体限制见[开发文档](DEVELOPMENT.md#model-output-validation)。
 

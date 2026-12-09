@@ -1,6 +1,8 @@
 # PostgreSQL + pgvector 迁移方案
 
-日期：2026-11-16（Asia/Shanghai）。本轮为架构分析和任务规划，未修改业务代码、安装 pgvector、运行迁移或部署。用户已确认就是当前工作区；“关系库迁移完成”实际对应上一轮 T15a 完成，不能作为全量迁移已完成的证据。状态统一见 [TASKS](../plans/TASKS.md#t16)，现状仍见 [ARCHITECTURE](ARCHITECTURE.md)。以下表结构、命令职责和性能门槛是待审核设计，不是现有能力。
+> 历史设计快照，日期为 2026-11-16。下文的工作区、基线、待审核项和“尚未实现”描述均指该轮分析。当前实现见 [ARCHITECTURE](ARCHITECTURE.md)，新环境运行见 [DEVELOPMENT](DEVELOPMENT.md#postgresql-development)，实际任务与验收见 [TASKS](../plans/TASKS.md#current-execution)。2026-12-09 仅澄清历史时态，保留原方案和测量证据。
+
+日期：2026-11-16（Asia/Shanghai）。该轮为架构分析和任务规划，未修改业务代码、安装 pgvector、运行迁移或部署。当时的“关系库迁移完成”实际对应上一轮 T15a 完成，不能作为全量迁移已完成的证据。以下表结构、命令职责和性能门槛为当时待审核设计，后续分项验收见 [T16](../plans/TASKS.md#t16)。
 
 ## 1. 实际基线与前置差异
 

@@ -1,6 +1,8 @@
 # PostgreSQL 迁移方案（已批准分项本地实施）
 
-后续目标变更（2026-11-16）：用户决定最终以pgvector替代FAISS。本文保留原审计和T15关系库方案；“保留FAISS”“文件代次发布”等未来设计不再作为最终目标，以[pgvector衔接方案](PGVECTOR_MIGRATION.md)及TASKS最新依赖为准。当前仅T15a完成，关系业务迁移未完成；不重复T15a，也不凭新规划将旧任务标为完成。
+> 历史设计快照，基线为 2026-11-16。下文的“当前”“拟新增”和待办均指当时，不作为现行运行指令。当前架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，运行与新库初始化见 [DEVELOPMENT.md](DEVELOPMENT.md#postgresql-development)，实际任务和验收状态见 [TASKS](../plans/TASKS.md#current-execution)。2026-12-09 仅补充此导引并澄清历史时态。
+
+当时目标变更（2026-11-16）：用户决定最终以pgvector替代FAISS。本文保留原审计和T15关系库方案；“保留FAISS”“文件代次发布”等未来设计不再作为最终目标，以[pgvector衔接方案](PGVECTOR_MIGRATION.md)及TASKS最新依赖为准。该快照时仅T15a完成，关系业务迁移尚未完成；后续分项验收不在本文回写。
 
 方案基线：2026-11-16 19:12（Asia/Shanghai），`4d4e55b` 加本地 T02a 修复。下文的“当前实现”和“拟新增”保留当时审计/目标设计；用户随后批准分项本地实施，T15a 已落实连接基础设施和开发数据库，其余目标未因此完成。当前架构以 [ARCHITECTURE.md](ARCHITECTURE.md) 为准，唯一执行状态和验证记录维护在 [T15](../plans/TASKS.md#t15)。不授予生产连接、迁移或部署权限。
 

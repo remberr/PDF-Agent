@@ -46,8 +46,10 @@ services:
       test:
         - CMD
         - python
-        - -c
-        - "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8000/health', timeout=3, context=ssl.create_default_context(cafile='/tls/local-cert.pem'))"
+        - -m
+        - scripts.container_health
+        - --tls-cert
+        - /tls/local-cert.pem
       interval: 30s
       timeout: 5s
       start_period: 90s

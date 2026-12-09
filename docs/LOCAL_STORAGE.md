@@ -1,18 +1,22 @@
-# 本地 PostgreSQL + pgvector 迁移记录
+# PostgreSQL + pgvector 存储与历史迁移记录
 
-本文件记录已完成本地验收的 PostgreSQL/pgvector 迁移及恢复步骤。Render 和生产切换不在本轮范围。
+更新时间：2026-12-09（Asia/Shanghai，历史现场与现行入口区分）。本文件保留 T15/T16 的本地迁移证据，文中的专用凭据文件、历史库和导入数量属于当时现场。新 checkout 使用[当前开发与隔离库配置](DEVELOPMENT.md#postgresql-development)或[本地同容器 HTTPS](DEVELOPMENT.md#local-embedded-https)，无需还原历史现场。生产发布状态只见 [TASKS](../plans/TASKS.md#current-execution)。
 
 ## 当前应用入口
 
 API 的 `app/services/session_store.py` 转接 PostgreSQL，上传用 BGE-M3 编码后在同一事务写文档、Chunk 和页数。`utils/pgvector_store.py` 按 session/profile 过滤后精确 cosine top-k，保留 source/page。存储迁移保留Graph及API/SSE原字段；T06增量终态另见[执行契约](EXECUTION.md)。
 
-SQLAlchemy 同步连接池由 `app/db/runtime.py` 管理，Alembic 显式执行，启动只检查 schema。不得通过 `create_all` 或 stamp 跳过迁移。模型编码不持有数据库连接。消息保存按批次追加，不覆盖其他请求的消息。
+SQLAlchemy 同步连接池由 `app/db/runtime.py` 管理。主机和外接库在启动前显式执行 Alembic，API lifespan 检查 Schema；同容器模式由启动器初始化专用库并执行 Alembic，再启动应用。不得通过 `create_all` 或 stamp 跳过迁移。模型编码不持有数据库连接。消息保存按批次追加，不覆盖其他请求的消息。
 
-本地容器由 `compose.vector.yaml` 管理，PG17 + pgvector 固定 digest，端口仅绑定 `127.0.0.1:55433`。`pdf_agent_test` 供测试使用，`pdf_agent_local` 保留历史导入，测试不得改用后者。原 `app/data`、旧 Compose 卷均保留。
+历史迁移现场使用 `compose.vector.yaml`，PG17 + pgvector 固定 digest，端口仅绑定 `127.0.0.1:55433`。`pdf_agent_test` 供测试使用，`pdf_agent_local` 保留历史导入，测试不得改用后者。原 `app/data`、旧 Compose 卷均保留。
 
-## 运行
+完整 PostgreSQL 备份、隔离恢复、状态及 RPO/RTO 统一见[原生运维入口](DEVELOPMENT.md#local-postgres-operations)。旧库反向导出仅用于受限离线恢复，不涵盖当前全部 Schema、凭据和租约，不能代替原生 PG 备份。
 
-本轮生成的随机密码只在 Git 忽略的 `.evaluation-local/vector-local.env`。不复制到源码或报告。
+## 历史迁移现场的运行入口
+
+以下命令仅用于已存在的旧迁移工作区，依赖当时保存的文件和库。`scripts/run_local_postgres.ps1` 固定使用该现场的路径、端口和库名，不是新 checkout 的通用启动脚本。
+
+该迁移现场生成的随机密码只在 Git 忽略的 `.evaluation-local/vector-local.env`。不复制到源码或报告。
 
 ```powershell
 docker compose --env-file .evaluation-local/vector-local.env -f compose.vector.yaml up -d --wait
@@ -25,7 +29,7 @@ powershell -File scripts/run_local_postgres.ps1
 .venv/Scripts/python.exe -m alembic upgrade head
 ```
 
-## 历史数据及恢复
+## 历史数据及受限恢复（T15/T16 原验收范围）
 
 `migration_tools/snapshot.py` 使用 SQLite backup API 和索引哈希生成新快照。冻结旧写入后操作；不覆盖已有目标。`import_legacy.py` 只接受显式可信本地快照，限制 pickle 类，校验映射/元数据并重新生成 BGE 向量，全快照事务提交。相同快照重跑先完整对账，变化或冲突拒绝覆盖。
 
@@ -44,7 +48,9 @@ powershell -File scripts/run_local_postgres.ps1
 
 测试开关、当前证据和未完成验收见 [TASKS](../plans/TASKS.md)。Docker Hub 连接问题不能视为构建成功；纯检索结果不代表付费生成/Judge 质量已验证。
 
-## 验证命令
+## 历史现场验证命令
+
+本节保留旧迁移操作入口；当前测试矩阵、隔离条件及完整回归命令统一见 [TESTING.md](TESTING.md)。这些历史命令不代表本轮重新运行或授权导入数据。
 
 先显式设置 `TEST_DATABASE_URL` 为独立 loopback `pdf_agent_test` 库，不能指向历史库：
 

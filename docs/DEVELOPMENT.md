@@ -1,12 +1,10 @@
-> 本地存储已接入 PostgreSQL/pgvector；启动、迁移及保护历史数据的当前命令见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)。下文 SQLite/T15a 记录为历史基线，不能作为当前 API 启动条件。
-
 # 本地开发
 
-更新时间：2026-11-16 18:45（Asia/Shanghai）。以下从仓库根目录执行，除非注明进入 `frontend`。架构边界见 [ARCHITECTURE.md](ARCHITECTURE.md)，验证命令集中在 [TESTING.md](TESTING.md)。
+更新时间：2026-12-09（Asia/Shanghai，现行开发入口与历史现场分离）。以下从仓库根目录执行，除非注明进入 `frontend`。架构边界见 [ARCHITECTURE.md](ARCHITECTURE.md)，验证命令集中在 [TESTING.md](TESTING.md)。历史迁移现场见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)。
 
 ## 环境准备
 
-对齐 CI：Python 3.11、Node.js 22（支持 `--experimental-strip-types` 的版本）、npm；Docker 为可选。首次安装依赖和 Embedding 模型需要网络。Python 依赖未完整锁定，因此新环境的解析版本可能与既有环境不同。
+对齐 CI：Python 3.11、Node.js 22（支持 `--experimental-strip-types` 的版本）、npm；Docker 为可选。首次安装依赖和 Embedding 模型需要网络。`requirements.api.txt` 描述直接依赖范围，`requirements.api.lock.txt` 固定已验收 Linux CPython 3.11 CPU 运行环境的直接与传递依赖。CI 和 Docker 使用同一约束，迁移工具额外安装独立 requirements。
 
 ```text
 python -m venv .venv
@@ -16,15 +14,25 @@ python -m venv .venv
 
 ```text
 python -m pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements.api.txt
+python -m pip install -r requirements.api.txt -c requirements.api.lock.txt
 ```
 
 这是当前 CI/Docker 的 CPU 路线，不是跨所有操作系统的安装保证；安装失败先检查 Python、平台及 wheel 支持。可选 Streamlit 原型需改用 `requirements.txt`，不影响主 Web 入口。
 
+更新运行依赖时在独立 Linux 环境修改直接依赖、安装并运行 `pip check`，通过测试后从该环境重新导出完整约束。保留 CPU PyTorch、BGE-M3 revision、pypdf 和数据库依赖之间的一致性。Docker 基础镜像使用不可变 digest，PostgreSQL/pgvector 等直接系统包固定版本。基础镜像、系统包和 Python 依赖的更新都需按测试文档重新构建与验收；旧版本若从仓库撤下，应显式更新并验证。未执行漏洞扫描时不作无漏洞声明，版本锁定也不保证镜像字节级一致。[pip 约束文件](https://pip.pypa.io/en/stable/user_guide/#constraints-files) · [Docker 基础镜像固定](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
+
 在本地从 [.env.example](../.env.example) 创建 `.env`，已有文件时只补缺失项，不覆盖。只有实际模型生成才需要有效 `DEEPSEEK_API_KEY`；普通离线测试见测试文档。不要把密钥放进前端变量或终端共享记录。模型默认值、价格覆盖说明以该示例和 [llm_client.py](../utils/llm_client.py)、[pricing.py](../utils/pricing.py) 为准。
+
+主机首次使用真实 BGE-M3 前需下载固定 revision，Docker 构建已执行该步骤。主机环境可在允许下载模型时运行下列命令，完成后再启用 `HF_HUB_OFFLINE=1`。此命令访问模型仓库，不调用 LLM 供应商 API。
+
+```text
+python -c "from utils.embeddings import create_bge_embeddings; create_bge_embeddings(local_files_only=False)"
+```
 
 <a id="input-limits"></a>
 ## 输入与资源限制（T01，2026-11-24）
+
+本节描述主机和外接数据库模式的默认值；同容器模式的受限配置见[部署说明](#render-embedded-postgres)。
 
 保护阈值由 [`.env.example`](../.env.example) 的 `PDF_AGENT_MAX_*` 配置，均须为正整数，API 重启后生效。默认：问题去首尾空白后最多 8000 字符；每批最多 5 个 PDF、累计 40 MiB，每文件最多 20 MiB、200 页、100 万提取字符和 2000 Chunk；文件名最多 255 字符。上传/索引每进程最多 1 个请求，普通问答和 SSE 共用每进程 2 个请求额度。超额立即返回 429（含 `Retry-After`），不在应用层排队。容器须显式传入这些环境变量，例如使用本地 Compose override 的 `environment`；仅编辑宿主 `.env` 不保证未声明的变量被 Compose 转发。
 
@@ -43,7 +51,7 @@ Planner、Memory摘要、所有Specialist、Collaboration、最多一次补充�
 
 请求LLM截止默认180秒，单次SDK超时最多60秒并裁剪到剩余时间。截止覆盖新调用、重试、Memory锁等待及节点推进；SDK超时是传输I/O超时，不是整个进程/Graph的硬墙钟保证。原生检索、SDK在途I/O和数据库保存可能超过截止，无法安全强杀线程或撤销已经发送的供应商请求；迟到响应仍记录用量，但不作为正常成功继续。它不是账户级账单或跨请求配额。
 
-SDK自动重试固定为0。应用默认也不重试，可配置0–2次，仅连接/超时、HTTP408/409/429/5xx可重试；认证/参数错误、畸形回答不重试。每次重试重新竞争共享额度，等待计入截止，指数退避并受最大等待限制；过长的数字Retry-After不重试。失败且无用量仍为未知费用，不能当作免费。HTTP断连和生成器关闭会取消同一预算，阻止后续新调用/重试；在途请求不保证立即终止，断线后的完整保存/恢复仍属T06/T07。
+SDK自动重试固定为0。应用默认也不重试，可配置0–2次，仅连接/超时、HTTP408/409/429/5xx可重试；认证/参数错误、畸形回答不重试。每次重试重新竞争共享额度，等待计入截止，指数退避并受最大等待限制；过长的数字Retry-After不重试。失败且无用量仍为未知费用，不能当作免费。HTTP断连和生成器关闭会取消同一预算，阻止后续新调用/重试；在途请求不保证立即终止。T06/T07 的终态、保存失败和客户端恢复语义见[执行契约](EXECUTION.md)。
 
 `llm_budget_reserved/settled/exhausted/cancelled/finished`、`llm_call_failed` 与重试事件只记录受控诊断和用量。预算耗尽进入安全的失败或降级结果，由 JSON 和 SSE 共同使用的 `execution` 字段说明生成与保存状态。事件和状态定义见[执行契约](EXECUTION.md)。
 
@@ -113,6 +121,17 @@ docker compose logs --tail 100 pdf-agent
 
 默认映射 8000；不要用 `down -v` 排障，否则会删除命名卷。端口冲突优先改本地宿主机映射；容器健康检查读取 `PORT`。默认 Compose 仍用外接数据库，由部署环境显式升级 Schema。
 
+<a id="docker-entry-points"></a>
+各 Compose 入口用途如下，分别使用自己的项目或卷，不要合并文件复用历史库：
+
+| 文件 | 用途 | 依赖与默认入口 |
+| --- | --- | --- |
+| `compose.embedded.yaml` | 本地同容器 HTTPS Demo | 应用、BGE-M3、PG/pgvector；先准备开发证书；回环 8443，启动器管理新库迁移，固定禁用 LLM API |
+| `compose.vector.yaml` | 外接 PG/pgvector 开发与完整隔离测试 | 默认只启动 db；回环 55433；`app` profile 增加迁移服务和 HTTP API，API 回环 8001 |
+| `compose.postgres.yaml` | 早期 T15a 的纯 PG 连接测试 | 回环 55432，无 pgvector；不用于完整存储测试或当前应用 |
+| `compose.yaml` | 仅应用容器，连接已有 PG/pgvector | 要求容器可达且已迁移的 DATABASE_URL；宿主 8000，浏览器使用另配的同源 HTTPS 入口 |
+
+<a id="local-embedded-https"></a>
 ### 本地同容器 HTTPS 部署
 
 [`compose.embedded.yaml`](../compose.embedded.yaml) 使用独立的 `pdf-agent-embedded-local` 项目和持久卷，在一个容器内运行应用、BGE-M3、PostgreSQL 和 pgvector。默认入口为 `https://127.0.0.1:8443`，也允许 `https://localhost:8443`。发布端口只绑定回环地址，数据库只监听容器内本地地址。1 CPU、2 GiB、无额外 swap。该入口固定禁用真实 LLM API，Source 检索可用，生成型请求会返回成本保护的不可用状态。
@@ -141,7 +160,11 @@ docker compose -f compose.embedded.yaml ps
 
 启动时必须检测到 `/data` 挂载且至少余 192 MiB，运行中低于 96 MiB 安全余量时停止进程，释放写入压力并保留数据。上线前盘点盘内占用，持续监测实际增长；阈值是安全余量，WAL 和库文件无固定写入上限。数据库只监听 `127.0.0.1:5432`，运维通过私有 Unix socket 的系统用户身份认证。应用和 Alembic 使用不同的数据库角色与启动时生成的 SCRAM 密码；迁移结束停用迁移角色登录。环境无需额外存储数据库连接串。
 
-启动器等待 PostgreSQL 就绪，准备 pgvector，再通过 `alembic upgrade head` 确认 Schema 后启动 Web 应用。迁移或子进程失败会关闭容器；接收停止信号时先停止 HTTP 应用，再干净关闭 PostgreSQL。单 Web worker、最多 3 个活跃池连接、PostgreSQL `shared_buffers=32MB`、`work_mem=1MB`、`max_connections=12`。单线程 BGE-M3、编码批次 1、同时最多一个问答及一个上传；模型内的编码锁继续串行处理。该部署默认值同时限制问题 2,000 字符、单批最多 2 份 PDF、单文件 10 MiB、单批 20 MiB、每份 PDF 40 页、48,000 字符和 48 个 Chunk。本地外接数据库模式沿用现有输入默认值。
+启动器等待 PostgreSQL 就绪，准备 pgvector，再通过 `alembic upgrade head` 确认 Schema 后启动 Web 应用。嵌入模式默认在应用 startup 阶段离线加载固定 BGE-M3，校验模型维度与 profile 后才接收 HTTP。模型或数据库依赖失败会阻止启动，并输出脱敏的启动事件。外接库开发模式保留延迟模型加载，可显式设置 `PDF_AGENT_PRELOAD_EMBEDDINGS=1` 预加载。迁移或子进程失败会关闭容器；接收停止信号时先停止 HTTP 应用，再干净关闭 PostgreSQL。
+
+公开 `/health` 保留原存活响应。内部 `python -m scripts.container_health` 同时核对 HTTP 和数据库当前 Schema/pgvector；嵌入模式经系统用户身份访问 Unix socket，外接模式使用现有连接配置。它只用于运维或容器健康检查，不新增 HTTP 路由。HTTPS 模式传入 `--tls-cert /tls/local-cert.pem` 验证证书。运行中连接或 Schema 故障会使内部就绪检查失败，即使存活响应仍为 200。启动成功/失败事件为 `startup_dependencies_ready` / `startup_dependencies_failed`，成功事件包含耗时，异常遵循日志脱敏。
+
+单 Web worker、最多 3 个活跃池连接、PostgreSQL `shared_buffers=32MB`、`work_mem=1MB`、`max_connections=12`。单线程 BGE-M3、编码批次 1、同时最多一个问答及一个上传；模型内的编码锁继续串行处理。该部署默认值同时限制问题 2,000 字符、单批最多 2 份 PDF、单文件 10 MiB、单批 20 MiB、每份 PDF 40 页、48,000 字符和 48 个 Chunk。本地外接数据库模式沿用现有输入默认值。
 
 切换以正常推送并通过 CI 的提交为准，保持 Auto Deploy、Blueprint Auto Sync 关闭，手动部署同一服务。不改盘挂载、大小或套餐。带盘部署会短暂中断。旧部署制品与旧数据目录保留；若首发失败，先确认平台当前 live 版本，再按需回退到预先核实的旧制品。新库若已有写入，先保全新库原生备份，再决定切换；旧构建不读取新目录。保留数据的回滚不执行降级、不覆盖或恢复整个 `/data` 快照。
 
@@ -158,27 +181,79 @@ printf '%s\n' "$archive"
 
 只向隔离 PostgreSQL 17 实例的专用空库执行 `pg_restore --exit-on-error --single-transaction`，确保 pgvector 可用，核对 Alembic、会话、消息、文档、凭据和向量后再评估恢复切换。需保留对象所有权时预建同名角色。对新库保留原生备份；Render 磁盘快照不作为自管 PostgreSQL 的恢复方式。没有可核实备份或盘容量时，暂停实际数据操作。相关平台约束见 [Render 持久盘](https://render.com/docs/disks) 与 [部署与回退](https://render.com/docs/deploys)。
 
-## PostgreSQL 迁移开发环境（T15a）
+<a id="local-postgres-operations"></a>
+### 本地 PostgreSQL 备份、恢复验证与状态
 
-目前 API 仍使用 SQLite；新增的 `app/db` 只是惰性配置/Engine 工厂，尚未接入 lifespan 或业务存储。Alembic 已列为依赖，revision 和建表命令将在 T15b 实现，当前不要执行 upgrade 或数据导入。
-
-独立 [compose.postgres.yaml](../compose.postgres.yaml) 只启动 PostgreSQL，避免主 Compose 在迁移中途要求新密码或改变现有应用启动行为。镜像固定 PG17 digest，本次实测为 17.12；后续更新镜像须重跑数据库测试。它使用自己的项目 `pdf-agent-postgres-dev` 和 `postgres-data` 卷，不挂载现有 `/data`，默认只开放 `127.0.0.1:55432`。
-
-在已启动 Docker Desktop 的独立 PowerShell 终端，首次创建测试库：
+本地同容器入口可使用 `scripts/postgres_operations.py`。主机只需 Python 3.11 和 Docker CLI，容器内通过 `postgres` 系统用户与 Unix socket 操作。以下命令不连接 Render，不修改源库内容，不覆盖已有备份目录。目标目录应位于受限、Git 忽略的本地位置，名称每次唯一。
 
 ```powershell
-# 首次生成；若该卷已存在，使用之前保存的同一密码，不要重新生成。
+python -m scripts.postgres_operations status --container pdf-agent-embedded-local-pdf-agent-1
+python -m scripts.postgres_operations backup --container pdf-agent-embedded-local-pdf-agent-1 --output .evaluation-local/docker-local-backups/manual-20261203-01
+python -m scripts.postgres_operations verify .evaluation-local/docker-local-backups/manual-20261203-01
+```
+
+备份在同一 PostgreSQL 导出快照中生成 custom-format 原生归档和逐表行数/摘要，包括消息、文档、凭据、向量、租约及 Alembic。并发写入可继续，快照之后的提交不属于该备份。清单还记录归档 SHA-256、Schema、pgvector、BGE-M3 profile 与本地不可变镜像 ID。不支持的已存向量 profile 会拒绝导出。先完成临时导出及主机校验，再发布完整备份目录，失败不留下可误认成功的目标目录。
+
+`verify` 默认复用清单对应的本地镜像，不拉取镜像、不联网，创建独立容器和一次性数据卷，在 1 CPU、2 GiB、无额外 swap 下恢复至专用空库，核对全部表的完整摘要、行数及版本/profile。完成后只清理该次生成的容器和卷，保留备份及源库。镜像 ID 须本地可用，也可显式传 `--image` 指定经验证的兼容制品。此命令不提供覆盖活动库的恢复切换，也不验证 Web/模型运行路径。完整应用验收见[测试文档](TESTING.md)。
+
+归档包含正文、向量和凭据摘要，应按敏感数据保护。只恢复可信来源的自有备份，SHA-256 用于发现损坏，不能认证来源。主机目录需配置受限权限，跨机器转移采用已有安全通道，不上传 Git。本工具不备份模型制品、TLS 私钥、旧 SQLite/FAISS 或整个 `/data`，恢复依赖固定应用镜像重建角色和模型。旧数据仍保留原位。
+
+RPO 为距最近一次成功且恢复核验的快照时间，未运行备份时没有有限 RPO 保证。建议每次本地升级前及使用期间每日手动备份，并保留上一份已验证归档直至新归档验证完成。本工具没有调度或自动删除策略，现有历史数据和归档保留策略不变。RTO 从隔离实例创建到完成全表核验计时，命令返回 `elapsed_seconds`，以实际数据量和磁盘实测为准，不把合成库耗时当作生产 SLA。
+
+`status` 仅返回 Schema/扩展就绪状态、库大小、当前连接数、磁盘余量、cgroup 当前/峰值内存及 OOM 计数。结合内部就绪检查、启动耗时/失败事件和 Docker 退出状态排障，不输出连接串、会话标识、文件名或正文。容量需持续观察，人工状态查询不等于告警服务。生产恢复及外部通知仍需对应授权和单独验收。
+
+<a id="postgresql-迁移开发环境t15a"></a>
+<a id="postgresql-development"></a>
+## PostgreSQL 开发与隔离测试
+
+当前 API 已使用 PostgreSQL/pgvector。应用启动核对 `0004_session_credentials` 和 vector 扩展；主机或外接库须先显式执行 Alembic，同容器模式由启动器执行迁移。`app/db` 的连接池由 lifespan 管理，SQLite/FAISS 仅供离线迁移恢复。
+
+### 完整 PG/pgvector 环境
+
+新 checkout 使用 [compose.vector.yaml](../compose.vector.yaml)，先启动专用测试数据库。以下示例采用默认端口；若设置 `POSTGRES_PORT`，须同步修改主机连接地址。
+
+```powershell
+# 仅首次创建新卷时生成；已有卷使用原来安全保存的密码。
 $env:POSTGRES_PASSWORD = (python -c "import secrets; print(secrets.token_urlsafe(32))")
+docker compose -f compose.vector.yaml config --quiet
+docker compose -f compose.vector.yaml up -d --wait db
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://pdf_agent:' + [Uri]::EscapeDataString($env:POSTGRES_PASSWORD) + '@127.0.0.1:55433/pdf_agent_test'
+```
+
+完整测试的依赖、opt-in 和命令见 [TESTING.md](TESTING.md#postgresql-连接集成测试t15a)。测试自行管理隔离库的 Schema，不把应用、历史导入库或生产库用作夹具。
+
+主机应用使用另一个新开发库。以下 `createdb` 仅首次执行，后续复用该库时跳过创建；不要将示例替换为历史库或生产地址执行升级。
+
+```powershell
+docker compose -f compose.vector.yaml exec db createdb -U pdf_agent pdf_agent_dev
+$env:DATABASE_URL = 'postgresql+psycopg://pdf_agent:' + [Uri]::EscapeDataString($env:POSTGRES_PASSWORD) + '@127.0.0.1:55433/pdf_agent_dev'
+python -m alembic upgrade head
+```
+
+随后按[运行和调试](#运行和调试)启动主机 API 与 HTTPS 前端。若改用应用容器，设置内部地址后使用 `app` profile，其 migrate 服务先于 API 完成；浏览器 HTTPS 前端的 `PDF_AGENT_DEV_BACKEND` 指向 `http://127.0.0.1:8001`。
+
+```powershell
+$env:DOCKER_DATABASE_URL = 'postgresql+psycopg://pdf_agent:' + [Uri]::EscapeDataString($env:POSTGRES_PASSWORD) + '@db:5432/pdf_agent_dev'
+docker compose -f compose.vector.yaml --profile app up -d --build --wait
+```
+
+密码保存到受限环境变量、被忽略的本地 `.env` 或仓库外秘密文件，不输出完整 Compose config、连接串或密码。已有卷更改环境变量不会重设数据库密码。用后执行 `docker compose -f compose.vector.yaml stop`，保留卷和历史数据。
+
+### T15a 连接层单项测试
+
+[compose.postgres.yaml](../compose.postgres.yaml) 保留早期的纯 PostgreSQL 17 连接测试用途，独立项目 `pdf-agent-postgres-dev` 默认回环端口 55432。它没有 pgvector，不作为完整应用/存储测试环境。已有安全密码设置后可运行：
+
+```powershell
 docker compose -f compose.postgres.yaml config --quiet
 docker compose -f compose.postgres.yaml up -d --wait --wait-timeout 90
 $env:TEST_DATABASE_URL = 'postgresql+psycopg://pdf_agent:' + [Uri]::EscapeDataString($env:POSTGRES_PASSWORD) + '@127.0.0.1:55432/pdf_agent_test'
 ```
 
-密码可保存到已有、被忽略的 `.env`（只添加缺少项，不覆盖原文件）；也可使用受限环境变量或仓库外秘密文件。不要输出完整 Compose config、数据库 URL 或密码。`POSTGRES_PORT` 可修改宿主端口，同时修改 TEST_DATABASE_URL；更换环境变量不会重设既有卷中的数据库密码。此文件创建的是专用 `pdf_agent_test`，不为应用自动创建开发/生产业务库。
+仅运行测试文档中的 `test_postgres_connection.py`；结束使用 `docker compose -f compose.postgres.yaml stop`，不删除卷。
 
-集成测试命令见 [TESTING.md](TESTING.md#postgresql-连接集成测试t15a)。用后执行 `docker compose -f compose.postgres.yaml stop`，不带 `down -v`；保留本地卷便于复验。当前应用仍使用原 `compose.yaml`，不要合并两个文件来尝试提前切换数据库。
+### 连接与生命周期配置
 
-连接配置由 `load_database_settings()` 显式读取环境，模块导入不读取 `.env` 或连接数据库。`DATABASE_URL` 缺失/错误会报配置异常，无 SQLite fallback；现有 SQLite 服务尚未调用这个入口。允许 postgres/postgresql/postgresql+psycopg 前缀，密码须 URL 编码；TLS 支持 sslmode/sslrootcert/sslcert/sslkey，另支持 application_name，拒绝通过 URL query 覆盖 host、timeout、options 或 service。配置对象 repr 隐藏整个 URL；调用方仍不得主动打印原始 URL 或驱动异常正文。
+连接配置由 `load_database_settings()` 显式读取环境，模块导入不读取 `.env` 或连接数据库。应用生命周期建立并核验连接，`DATABASE_URL` 缺失/错误会报配置异常。允许 postgres/postgresql/postgresql+psycopg 前缀，密码须 URL 编码；TLS 支持 sslmode/sslrootcert/sslcert/sslkey，另支持 application_name，拒绝通过 URL query 覆盖 host、timeout、options 或 service。配置对象 repr 隐藏整个 URL；调用方仍不得打印原始 URL 或驱动异常正文。
 
 `DB_POOL_SIZE=5`、`DB_MAX_OVERFLOW=0`、`DB_POOL_TIMEOUT_SECONDS=5`、`DB_CONNECT_TIMEOUT_SECONDS=5` 是初始默认值。前三项控制每进程 QueuePool，overflow 可为零。connect timeout 是整数，libpq 对过小值可能采用自身最小等待时间。连接使用 UTC，开启 pre_ping、关闭 echo 并隐藏 SQL 参数。应用在生命周期内核验 Schema 并释放 Engine。存储操作使用短连接或短事务，模型调用和 SSE 全程无需持有数据库连接。断连的事务由调用方处理，且应用不会自动重放。
 
@@ -188,9 +263,9 @@ $env:TEST_DATABASE_URL = 'postgresql+psycopg://pdf_agent:' + [Uri]::EscapeDataSt
 | --- | --- |
 | 缺 Key、模型调用失败 | 核对后端进程环境与模型名，不展示 Key；不要用重复付费请求代替配置排查 |
 | 首次上传很慢或 Embedding 下载失败 | 检查 Hugging Face 缓存及网络；`HF_HUB_OFFLINE=1` 要求权重已缓存，不能自动创造离线缓存 |
-| 前端连不上后端 | 核对健康接口、VITE API 地址、后端 CORS、端口；请求失败不一定是会话失效 |
+| 前端连不上后端 | 核对 `/health`、Vite 的 `PDF_AGENT_DEV_BACKEND`、HTTPS Origin、代理与端口；当前客户端同源请求，请求失败不一定是会话失效 |
 | 后端 `/` 只返回 JSON | 未构建 `frontend/dist` 时的既有行为；使用 Vite 或构建前端 |
-| 会话过期或重启后找不到数据 | 核对数据目录、卷挂载和 TTL；读取会话会刷新 TTL，删除/清理会移除索引 |
+| 会话过期或重启后找不到数据 | 分别核对 Cookie/Bearer 的 24 小时绝对有效期、数据库卷与保留配置；活动读取不续期凭据，凭据失效不删除库内历史，不能仅凭会话 ID 重新领取 |
 | 费用 unavailable 或缓存率不显示 | 核对 usage 完整性、模型映射、币种及节假日年份；不把未知当零费用，详见架构可观测性章节 |
 | PDF 文件名重复或文档内容没更新 | 当前按文件名去重，不是按内容版本替换；先在隔离新会话验证，不直接清理生产索引 |
 

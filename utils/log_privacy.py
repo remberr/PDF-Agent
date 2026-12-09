@@ -15,6 +15,7 @@ llm_retry_skipped memory_cache_hit memory_capacity_reached memory_invalidated me
 model_output_repaired model_output_validation_failed pdf_index_failed pdf_indexed pdf_upload_skipped
 planner_fallback scheduled_session_cleanup_failed session_cleanup_completed session_created session_deleted
 specialist_failed vectorstore_delete_failed vectorstore_delete_rejected
+startup_dependencies_ready startup_dependencies_failed
 """.split())
 METRICS = frozenset("""
 attempt attempt_number attempts_admitted cache_hit_rate cache_hit_tokens cache_miss_tokens

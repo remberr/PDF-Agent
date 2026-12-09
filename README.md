@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-PDF Agent is a React and FastAPI workspace for asking questions about PDFs and tracing answers to a filename and page. A LangGraph multi-agent workflow retrieves BGE-M3 vectors from PostgreSQL with pgvector. The engineering milestone described here has been verified locally. The Render deployment and production database have not been upgraded to it.
+PDF Agent is a React and FastAPI workspace for asking questions about PDFs and tracing answers to a filename and page. A LangGraph multi-agent workflow retrieves BGE-M3 vectors from PostgreSQL with pgvector. These capabilities have been verified locally. See the [release record](plans/TASKS.md#current-execution) for production availability and pending acceptance.
 
 ## What you can do
 
@@ -23,31 +23,17 @@ Alembic manages sessions, messages, document metadata, text chunks, vectors, cre
 
 ## Run locally with Docker
 
-You need Docker with Compose. Copy [`.env.example`](.env.example) to `.env`, set a local database password, and configure the connection for Compose:
+You need Docker with Compose. The [local HTTPS Demo guide](docs/DEVELOPMENT.md#local-embedded-https) covers the image build, development certificate, and startup with `compose.embedded.yaml`. It runs the application, BGE-M3, PostgreSQL and pgvector in one container with 1 CPU and 2 GiB. It creates a separate persistent database volume, retains old data, and opens the workspace at `https://127.0.0.1:8443`. Trust the public development certificate in your browser before use.
 
-```dotenv
-POSTGRES_PASSWORD=<local-password>
-DOCKER_DATABASE_URL=postgresql+psycopg://pdf_agent:<url-encoded-password>@db:5432/pdf_agent_local
-DEEPSEEK_API_KEY=<optional-for-source-only-use>
-```
+This Demo configuration blocks model-provider API calls. Uploads and Source retrieval work locally; generated answers require a separately configured provider and are unavailable in this profile. The first image build downloads the pinned BGE-M3 model, and runtime loading uses its cache.
 
-Generated answers require a DeepSeek key. For Source lookups, leave `DEEPSEEK_API_KEY=` empty. The acceptance process explicitly sets `PDF_AGENT_DISABLE_LLM_API=1` on the API container. On a fresh local database volume:
-
-```sh
-docker compose -f compose.vector.yaml up -d --wait db
-docker compose -f compose.vector.yaml exec db createdb -U pdf_agent pdf_agent_local
-docker compose -f compose.vector.yaml --profile app up -d --build --wait
-```
-
-Run `createdb` only if `pdf_agent_local` does not exist. The migration service runs before the API. Use the [API docs](http://127.0.0.1:8001/docs) and [health check](http://127.0.0.1:8001/health) on the container's HTTP port. For the browser workspace, use the [local HTTPS frontend](docs/DEVELOPMENT.md#运行和调试) with `PDF_AGENT_DEV_BACKEND=http://127.0.0.1:8001`, or put the container behind a same-origin HTTPS reverse proxy. The first image build downloads the pinned BGE-M3 model for the runtime cache.
-
-For development without the application container, use Python 3.11 and Node.js 22. See [the development guide](docs/DEVELOPMENT.md) and [local PostgreSQL setup](docs/LOCAL_STORAGE.md) for the host-side URL, Alembic, model cache, and frontend commands. The default `compose.yaml` requires a `DATABASE_URL` that the container can reach and whose schema is already migrated.
+For host development, use Python 3.11 and Node.js 22. The [development guide](docs/DEVELOPMENT.md#postgresql-development) maintains the external PostgreSQL setup, connection URLs, Alembic and frontend commands. See the [Compose entry points](docs/DEVELOPMENT.md#docker-entry-points) to choose a configuration. Historical migration instructions are kept in [the storage record](docs/LOCAL_STORAGE.md).
 
 ## API at a glance
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Health check |
+| GET | `/health` | Liveness check |
 | POST | `/sessions` | Create a session |
 | GET / DELETE | `/sessions/{session_id}` | Inspect or delete a session |
 | POST | `/sessions/{session_id}/pdfs` | Upload PDFs as multipart `files` |
@@ -58,20 +44,11 @@ Scripts create a session with `X-Session-Mode: bearer`, save the one-time `sessi
 
 ## Tests and evaluation
 
-```sh
-python -m unittest discover -s tests -t . -v
-npm --prefix frontend test
-npm --prefix frontend run build
-python -m evaluation.runner --mode routing
-```
+The [testing guide](docs/TESTING.md) maintains the backend, frontend, routing and Docker validation commands, including the private dependency-readiness probe and native PostgreSQL backup/restore verification.
 
 See the [request budget settings](docs/DEVELOPMENT.md#llm-budgets) for limits and retry behavior. CI and default unit tests block model-provider calls. Live or real-PDF generation and Judge require explicit `--allow-paid-api`. Routing and Source-only checks run with zero model calls. Reservations are estimates. Cancellation does not retract requests that have already reached the provider.
 
-[The testing guide](docs/TESTING.md) covers PostgreSQL integration, offline recovery, and real-PDF evaluation. Use a separate test database and keep PDF files and generated reports outside Git. For local retrieval without model API calls, point `DATABASE_URL` at a migrated test database and run:
-
-```sh
-python -m evaluation.runner --mode real-pdf --pdf-dir /path/to/pdfs --retrieval-only --output .evaluation-local/retrieval.json
-```
+[The testing guide](docs/TESTING.md#真实-pdf不调用付费模型) covers PostgreSQL integration, offline recovery, and real-PDF evaluation, including retrieval without model API calls. Use a separate test database and keep PDF files and generated reports outside Git.
 
 Local acceptance covers anonymous access, upload, scoped retrieval, Source JSON/SSE, restart persistence, TTL cleanup, and offline recovery. The earlier migration evaluation measured 60.7% mean expected-page recall across 30 retrieval cases and 90 evidence quotations from three PDFs. The metric describes retrieval coverage. Generation and Judge quality have separate evaluation tasks. See the [milestone record](plans/TASKS.md#current-execution) for the latest results and any skipped checks.
 

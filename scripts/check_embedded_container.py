@@ -148,6 +148,62 @@ def verify_backup(container: str) -> None:
     print(f'Native backup restored and seven tables matched ({release}, pgvector {extension})', flush=True)
 
 
+def verify_dependency_failures(image: str) -> None:
+    missing_database = docker('run', '--rm', '--pull', 'never', '--network', 'none',
+                              '-e', 'PDF_AGENT_DISABLE_LLM_API=1',
+                              '-e', 'DATABASE_URL=postgresql+psycopg://unavailable@127.0.0.1:1/unavailable',
+                              image, check=False)
+    assert missing_database.returncode != 0
+    assert 'startup_dependencies_failed' in missing_database.stdout + missing_database.stderr
+
+    missing_model = docker('run', '--rm', '--pull', 'never', '--network', 'none',
+                           '--cpus', '1', '--memory', '2g', '--memory-swap', '2g',
+                           '--mount', 'type=tmpfs,destination=/data,tmpfs-size=536870912',
+                           '-e', 'RENDER=true', '-e', 'HF_HOME=/tmp/missing-model',
+                           '-e', 'PDF_AGENT_DISABLE_LLM_API=1', image, check=False)
+    assert missing_model.returncode != 0
+    assert 'startup_dependencies_failed' in missing_model.stdout + missing_model.stderr
+    print('Missing external database and missing offline model both rejected application startup', flush=True)
+
+
+def verify_private_readiness(container: str) -> None:
+    from_script = ('exec', container, 'python', '-m', 'scripts.container_health')
+    docker(*from_script)
+    sql(container, 'pdf_agent', "UPDATE alembic_version SET version_num='invalid_revision'")
+    try:
+        failed = docker(*from_script, check=False)
+        assert failed.returncode != 0
+        docker('exec', container, 'python', '-c',
+               "import os,urllib.request; urllib.request.urlopen('http://localhost:' + "
+               "os.environ['PORT'] + '/health', timeout=3)")
+    finally:
+        sql(container, 'pdf_agent', "UPDATE alembic_version SET version_num='0004_session_credentials'")
+    docker(*from_script)
+    sql(container, 'postgres', 'CREATE DATABASE missing_extension_check')
+    try:
+        sql(container, 'missing_extension_check', 'CREATE TABLE alembic_version(version_num text)')
+        sql(container, 'missing_extension_check', "INSERT INTO alembic_version VALUES ('0004_session_credentials')")
+        check = '''
+from sqlalchemy import create_engine
+from app.db.runtime import verify_schema
+engine = create_engine('postgresql+psycopg:///missing_extension_check?host=/run/pdf-agent-postgres')
+try:
+    try:
+        verify_schema(engine)
+    except RuntimeError as error:
+        assert str(error) == 'Required vector extension is missing.'
+    else:
+        raise AssertionError('Missing extension was accepted')
+finally:
+    engine.dispose()
+'''
+        docker('exec', '-i', '--user', 'postgres', container, 'python', '-', input_text=check)
+    finally:
+        sql(container, 'postgres', 'DROP DATABASE missing_extension_check')
+    print('Private readiness rejected a mismatched Schema; dependency verification rejected missing pgvector',
+          flush=True)
+
+
 def verify(image: str) -> None:
     prefix = 'pdf-agent-embed-check-' + uuid.uuid4().hex[:10]
     volume = prefix + '-volume'
@@ -157,6 +213,7 @@ def verify(image: str) -> None:
               "Path('/data/vectorstores').mkdir(); Path('/data/vectorstores/index.faiss').write_bytes(b'fixture')")
     docker('volume', 'create', volume)
     try:
+        verify_dependency_failures(image)
         missing = docker('run', '--rm', '--pull', 'never', '--network', 'none', '-e', 'RENDER=true',
                          image, check=False)
         assert missing.returncode != 0 and 'requires a persistent mount' in missing.stdout
@@ -171,6 +228,7 @@ def verify(image: str) -> None:
                    '-e', 'RENDER_EXTERNAL_URL=https://pdf-agent.example.test')
         docker(*options, image)
         wait_ready(container)
+        verify_private_readiness(container)
         result = docker('exec', '-i', container, 'python', '-', input_text=HTTP_PROBE + '''
 session = create_and_upload()
 print(json.dumps({'session': session, 'peak': memory_peak()}))
@@ -181,6 +239,11 @@ print(json.dumps({'session': session, 'peak': memory_peak()}))
                          "has_table_privilege('pdf_agent_runtime', 'alembic_version', 'UPDATE'), "
                          "rolcanlogin FROM pg_roles WHERE rolname='pdf_agent_migrate'")
         assert connection == '127.0.0.1|f|f|f', connection
+        identities = docker('exec', container, 'python', '-c',
+                            "from pathlib import Path; values=[p.read_text().split('Uid:')[1].split()[0] "
+                            "for p in Path('/proc').glob('[0-9]*/status')]; "
+                            "assert '10001' in values and '10002' in values").returncode
+        assert identities == 0
         print(f'Cookie, Bearer, PDF upload, BGE-M3, JSON/SSE passed; peak {first["peak"]} bytes', flush=True)
         disk_mib = docker('exec', '--user', 'postgres', container, 'du', '-sm',
                           '/data/pdf-agent-postgres/pg17').stdout.split()[0]
@@ -205,6 +268,12 @@ print(memory_peak())
                '-D', '/data/pdf-agent-postgres/pg17', '-m', 'fast', 'stop')
         assert docker('wait', container).stdout.strip() == '1'
         print('Unexpected PostgreSQL exit stopped the service with a nonzero status', flush=True)
+        docker('rm', container)
+        default_port_options = tuple('PORT=8000' if arg == 'PORT=10000' else arg for arg in options)
+        docker(*default_port_options, image)
+        wait_ready(container)
+        docker('exec', container, 'python', '-m', 'scripts.container_health')
+        print('Default port 8000 and configured port 10000 both passed private readiness', flush=True)
     except Exception:
         result = docker('logs', '--tail', '20', container, check=False)
         print(result.stdout + result.stderr, flush=True)

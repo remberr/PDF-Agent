@@ -1,20 +1,24 @@
-> 本地存储已接入 PostgreSQL/pgvector；启动、迁移及保护历史数据的当前命令见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)。下文 SQLite/T15a 记录为历史基线，不能作为当前 API 启动条件。
-
 # 测试与评估
 
-更新时间：2026-11-16 18:45（Asia/Shanghai）。命令来自当前脚本、测试装饰器和 CI；列出命令不代表本次已执行。环境准备见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+更新时间：2026-12-09（Asia/Shanghai，当前存储与 CI 入口核对）。命令来自当前脚本、测试装饰器和 CI；列出命令不代表本次已执行。环境准备见 [DEVELOPMENT.md](DEVELOPMENT.md)。历史迁移现场见 [LOCAL_STORAGE.md](LOCAL_STORAGE.md)，各轮实际验收与跳过项见 [TASKS](../plans/TASKS.md#current-execution)。
 
 ## 分类与边界
 
 | 类别 | 入口 | 数据/外部调用 | 能证明什么 |
 | --- | --- | --- | --- |
-| 后端单元与组件回归 | `tests/test_*.py`、unittest | mock LLM、临时 SQLite/文件；部分 FAISS 用测试 Embedding | 状态、生命周期、定价、用量、评估契约；不是完整 HTTP 并发/E2E |
+| 后端单元与组件回归 | `tests/test_*.py`、unittest | mock LLM、临时文件与合成数据；PG/pgvector、旧库恢复分别显式 opt-in | 状态、生命周期、定价、用量、评估契约；不是完整浏览器 E2E |
 | 前端单元 | `frontend/tests/*.test.ts` | Node 内置测试器、Fake fetch/ReadableStream、React服务端组件渲染，无浏览器 | SSE逐字节/取消/协议校验、请求隔离/存储失败、双语终态面板及缓存/费用；不等于真实浏览器挂载交互 |
 | routing 评估 | `evaluation/cases.json` | 规则路由，无 LLM | 预期步骤匹配；不验证 LLM Planner 或回答质量 |
 | controlled live | 同上，StaticVectorStore | 预设 Document；部分用例调用模型/Judge | 可控工作流和引用回归；不是真实向量检索 |
-| 本地真实 PDF | manifest + `real_pdf_cases.json` | 原 PDF、生产解析/Embedding/FAISS；模型可需首次下载 | 证据出处验证、实际检索或 Source 路径 |
+| 本地真实 PDF | manifest + `real_pdf_cases.json` | 原 PDF、生产解析/BGE-M3/pgvector，使用隔离数据库；模型需预先缓存 | 证据出处验证、实际检索或 Source 路径 |
 | 付费 RAG / Judge | real-pdf 生成与 Judge | DeepSeek，参考资料会传给 Judge | 实际生成和语义评分；参考标注仍需人工复核 |
 | 付费缓存探针 | `evaluation/cache_probe.py` | 同一有用 PDF 页重复 Prompt | 每次缓存字段/命中率；不保证命中、不证明回答质量 |
+
+## 原生 PostgreSQL 运维验证（T12b）
+
+命令统一见[本地运维入口](DEVELOPMENT.md#local-postgres-operations)。`python -B -m unittest tests.test_postgres_operations -v` 默认离线覆盖归档损坏、必需文件、重复键/非法数字、已有目标保护、失败不发布及 Docker 参数边界。完整回归仍运行下节命令。
+
+恢复验证只在专用一次性容器和卷中运行。使用合成 PDF 建立真实 BGE-M3 向量与消息，在并发提交期间备份，再隔离恢复，对全部表摘要及 profile 核对。损坏归档应在创建实例前拒绝，profile/版本不匹配应失败且源库保持可用。状态输出不得含凭据、会话标识或正文，执行后保留归档，清理本轮一次性资源。生产恢复、调度告警和长期容量不能由本地合成验收替代。
 
 ## 默认本地检查
 
@@ -47,7 +51,7 @@ T09a回归：`python -B -m unittest tests.test_model_output_validation -v`。使
 | 改动 | 最少应覆盖 |
 | --- | --- |
 | Graph/Planner/状态 | `test_agent_fast_paths.py`、`test_model_output_validation.py`、`test_evaluation.py`、routing，以及所改分支的失败回归 |
-| SQLite/FAISS 生命周期 | `test_session_lifecycle.py`，补充受影响的并发/故障测试；现有测试未完整覆盖这些风险 |
+| PostgreSQL/pgvector 生命周期 | 启用隔离 PG 后覆盖 `test_pgvector_storage.py`、`test_session_concurrency.py`、`test_memory_limits_pg.py`；旧库恢复另启 LEGACY_RECOVERY，不使用历史业务库 |
 | 提示词/缓存/价格 | `test_prompt_cache.py`、`test_cache_probe.py`、`test_observability.py`、`test_pricing.py`、`test_localized_pricing.py` |
 | Evaluation/Judge | `test_evaluation.py`、`test_evaluation_usage.py`、`test_real_pdf_evaluation.py`；保持参考证据隔离 |
 | API/SSE/前端契约 | 前后端相关测试及构建；目前需按改动补充 HTTP/SSE/浏览器场景，不能只靠类型检查 |
@@ -78,7 +82,7 @@ npm run build
 
 ## PostgreSQL 连接集成测试（T15a）
 
-`test_db_config.py` 和 `test_postgres_connection.py` 中的安全入口测试默认离线运行。7 项真实 PostgreSQL 连接测试默认跳过，不计为通过。先按 [开发文档](DEVELOPMENT.md#postgresql-迁移开发环境t15a) 启动独立 PG17 测试库并设置 TEST_DATABASE_URL，再在关闭付费开关的终端执行：
+`test_db_config.py` 和 `test_postgres_connection.py` 中的安全入口测试默认离线运行。7 项真实 PostgreSQL 连接测试默认跳过，不计为通过。先按[开发文档](DEVELOPMENT.md#postgresql-development)配置独立测试库和 TEST_DATABASE_URL。完整集成使用 `compose.vector.yaml` 的 pgvector 库；纯 PG 的 `compose.postgres.yaml` 只适用于下列连接单项。在关闭付费开关的终端执行：
 
 ```powershell
 $env:PDF_AGENT_RUN_POSTGRES_TESTS = "1"
@@ -91,7 +95,7 @@ try {
 
 测试只接受显式 TEST_DATABASE_URL、回环地址（127.0.0.1/::1/localhost）及 `_test` 后缀库名，不读取 DATABASE_URL 作 fallback，不自动读 `.env`。启用但缺 URL、连接失败或版本不是 PG17 时直接失败；需保留这些失败为错误，不能捕获后跳过。不要通过端口转发将回环地址连接到生产库。
 
-覆盖 UTC、commit/rollback、连接归还、池耗尽超时、线程各自持连接、pre_ping 替换失效连接、中断事务不重放和拒绝连接。用临时表，不创建/删除业务表；断连注入仅终止本测试打开的 backend PID，测试用户需能终止自己的连接。它不是 schema/CRUD/TTL/导入验收，后续 T15b–T15f 扩展。当前 CI 仍只跑默认离线部分，PG 集成 job 留给 T15e。
+连接测试覆盖 UTC、commit/rollback、连接归还、池耗尽超时、线程各自持连接、pre_ping 替换失效连接、中断事务不重放和拒绝连接。该文件使用临时表，断连注入仅终止本测试打开的 backend PID，测试用户需能终止自己的连接。完整存储、Schema/CRUD/TTL、鉴权及恢复由其他 PG 测试覆盖。CI 的 `postgres-integration` 已使用独立 pgvector 服务运行全套回归和旧库恢复；实际配置见[CI 章节](#报告解释与-ci)。只运行本节单文件不能代替完整集成验收。
 
 ## 真实 PDF：不调用付费模型
 
@@ -177,6 +181,8 @@ python scripts/check_embedded_container.py pdf-agent:embedded-validation
 ```
 
 脚本只用新建的测试卷和 Docker `--network none`，不接触本地历史目录或线上资源。限制为 1 CPU、2 GiB 且禁用 swap。验收启动门禁、非默认 `PORT`、Cookie/Bearer、Origin、BGE-M3、PDF、JSON/SSE、进程故障联动、干净停止、容器重建后会话与向量持久性，以及合成库的 PostgreSQL 原生备份恢复。重建时移除 `DAC_OVERRIDE` 和 `DAC_READ_SEARCH`，覆盖启动器读取数据库私有目录的权限边界。CI 在构建并加载镜像后执行相同脚本。输出容量峰值和耗时，测试制品运行后清理。手动上线再通过 Render HTTP 与日志验证同一提交、无新增资源、重启持久化及生产磁盘余量。
+
+脚本还覆盖默认 8000 与配置端口 10000、缺外接数据库、缺离线模型、错误 Schema 与缺 pgvector。新建隔离库用于扩展故障；Schema 故障只修改本轮合成库，恢复后继续检验。`test_startup_readiness.py` 检查数据库→模型→接受流量的顺序、失败时释放 engine 和外接开发的延迟加载兼容。存活响应与私有就绪检查分别验证，所有场景禁止真实模型供应商请求。
 
 历史验证证据：2026-11-16 上一阶段只读审计在 `4d4e55b` 上记录后端 69 项（66 通过、3 个 opt-in 跳过），前端 6 项通过、应用 TS noEmit 通过、routing 9/9 且零 LLM 调用。这不是本次文档变更的重新执行结果，也不包含前端完整 build、真实 PDF 生成、付费 API、Docker 运行或线上负载验证。本阶段纯文档验收只检查内容、链接、命令与改动范围。
 
